@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scientific_protocol_lock.schema.json",
+  "type": "object",
+  "required": [
+    "artifact_type",
+    "schema_version",
+    "protocol_id",
+    "spec_sha256",
+    "sensitivity_sha256",
+    "model_slots",
+    "contrast_ids",
+    "science",
+    "content_sha256"
+  ],
+  "properties": {
+    "artifact_type": {"const": "scientific_protocol_lock_v1"},
+    "schema_version": {"const": 1},
+    "protocol_id": {"type": "string", "minLength": 1},
+    "spec_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "sensitivity_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "model_slots": {"const": ["M1", "M2", "M3", "M4"]},
+    "contrast_ids": {"type": "array", "minItems": 12, "maxItems": 12, "uniqueItems": true},
+    "science": {"type": "object"},
+    "content_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

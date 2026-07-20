@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "protocol_frozen.schema.json",
+  "type": "object",
+  "required": [
+    "artifact_type",
+    "schema_version",
+    "science_lock_sha256",
+    "runtime_lock_sha256",
+    "benchmark_seal_sha256",
+    "smoke_pass_sha256",
+    "contrast_ids",
+    "run_order",
+    "content_sha256"
+  ],
+  "properties": {
+    "artifact_type": {"const": "protocol_frozen_v1"},
+    "schema_version": {"const": 1},
+    "science_lock_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "runtime_lock_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "benchmark_seal_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "smoke_pass_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "contrast_ids": {"type": "array", "minItems": 12, "maxItems": 12, "uniqueItems": true},
+    "run_order": {"const": ["M1", "M2", "M3", "M4"]},
+    "content_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}

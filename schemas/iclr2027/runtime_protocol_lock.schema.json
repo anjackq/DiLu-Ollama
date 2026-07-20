@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "runtime_protocol_lock.schema.json",
+  "type": "object",
+  "required": [
+    "artifact_type",
+    "schema_version",
+    "science_lock_sha256",
+    "preflight_sha256",
+    "model_slots",
+    "model_bindings",
+    "runtime_constants_sha256",
+    "trace_schema_sha256",
+    "fingerprints",
+    "runtime_contract",
+    "content_sha256"
+  ],
+  "properties": {
+    "artifact_type": {"const": "runtime_protocol_lock_v1"},
+    "schema_version": {"const": 1},
+    "science_lock_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "preflight_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "model_slots": {"const": ["M1", "M2", "M3", "M4"]},
+    "model_bindings": {"type": "array", "minItems": 4, "maxItems": 4},
+    "runtime_constants_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "trace_schema_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "fingerprints": {
+      "type": "object",
+      "required": [
+        "prompt_sha256",
+        "config_sha256",
+        "transport_sha256",
+        "benchmark_sha256",
+        "test_fingerprint_sha256"
+      ],
+      "properties": {
+        "prompt_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "config_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "transport_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "benchmark_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "test_fingerprint_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+      },
+      "additionalProperties": false
+    },
+    "runtime_contract": {"type": "object"},
+    "content_sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+  },
+  "additionalProperties": false
+}
