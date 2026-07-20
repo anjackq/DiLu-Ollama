@@ -74,3 +74,30 @@
 - Completed: Tasks 1-4.
 - Next: Task 5 native S1 transport probes and runtime lock.
 - Not authorized or executed: real S1 transport probe, Ollama inference, Gym/simulator episodes, sealed test access, or confirmatory evaluation.
+
+## 2026-07-20: Task 5
+
+### Implemented
+
+- Added five typed native `/api/chat` probes per reserved model: health, explicit think mode, free output, backend-schema output, and warm latency.
+- Bound every probe to its exact model tag/digest, campaign request ID, native endpoint, generation options/seed, effective think mode, stop reason, raw output, token counts, latency decomposition, attempt IDs, and error classification.
+- Kept transport, generation, and strict action-contract outcomes separate; free-form output remains diagnostic, while schema rejection or unverified think mode blocks S1 without transport downgrade.
+- Added a resumable per-model evidence path. Each canonical five-probe report is written before checkpoint completion, revalidated against the S0 reservation and campaign attempt history on resume, and included in the S1 manifest.
+- Added passed and blocked S1 transitions. A runtime lock is generated only after four complete passing model reports; blocked evidence preserves the S0 model reservation and cannot create a runtime lock.
+- Froze the live S1 environment, including Ollama, `gymnasium`, and `highway-env` versions, plus the benchmark artifact hash and runtime contract.
+- Added the `--authorize-live-s1` hard gate to the smoke runner. Non-dry S1 additionally requires a passed S0 campaign, `--resume`, an existing benchmark artifact, an explicit Ollama version, and the native endpoint.
+- Hardened the standalone runtime-lock CLI with duplicate-field-safe JSON reads and non-overwriting output semantics. Native endpoints containing URL credentials are rejected before evidence serialization.
+
+### Verification
+
+- Full repository regression: `506 passed`, with three pre-existing `pygame/pkg_resources` dependency warnings.
+- Ruff, Black, `compileall`, and `git diff --check`: pass.
+- Full S0-S1 dry run: 20 direct model work items, zero simulator episodes, zero sealed-test episodes, and no output directory created.
+- Mocked runner recovery test: persisted M1 evidence was reused, only M2-M4 were executed, all 20 work keys completed, and all four reports were manifest-bound before the runtime lock was written.
+- CLI authorization test: missing `--authorize-live-s1` fails before transport; no runtime lock or S1 manifest is created.
+
+### Gates
+
+- Completed implementation: Tasks 1-5.
+- Next implementation task: Task 6 deterministic S1F fault injection.
+- Still owner-gated and not executed: real S1 transport probes, Ollama inference, Gym/simulator episodes, sealed test access, or the 3,840-episode confirmatory campaign.

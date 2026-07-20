@@ -37,6 +37,7 @@ _PACKAGE_NAMES = (
     "psutil",
     "numpy",
     "gymnasium",
+    "highway-env",
 )
 _S0_ARTIFACT_FILENAMES = (
     "resolved_conditions.csv",

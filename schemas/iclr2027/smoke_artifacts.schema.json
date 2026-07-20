@@ -3,6 +3,7 @@
   "$id": "smoke_artifacts.schema.json",
   "oneOf": [
     {"$ref": "#/$defs/model_preflight"},
+    {"$ref": "#/$defs/model_preflight_s1"},
     {"$ref": "#/$defs/environment_inventory"},
     {"$ref": "#/$defs/smoke_gate_bundle"},
     {"$ref": "#/$defs/s0_preflight"},
@@ -73,7 +74,7 @@
       },
       "additionalProperties": false
     },
-    "model_binding": {
+    "model_binding_reserved": {
       "type": "object",
       "required": [
         "model_slot",
@@ -101,19 +102,225 @@
       },
       "additionalProperties": false
     },
+    "request_options": {
+      "type": "object",
+      "required": ["seed", "temperature", "num_ctx", "num_predict"],
+      "properties": {
+        "seed": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "temperature": {"type": "number", "minimum": 0},
+        "num_ctx": {"type": "integer", "minimum": 1},
+        "num_predict": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": false
+    },
+    "probe_record": {
+      "type": "object",
+      "required": [
+        "probe_id",
+        "request_id",
+        "probe_kind",
+        "model_slot",
+        "model_tag",
+        "model_digest",
+        "transport",
+        "native_endpoint",
+        "request_options",
+        "output_enforcement",
+        "requested_think_mode",
+        "effective_think_mode",
+        "think_mode_verified",
+        "latency_class",
+        "transport_success",
+        "generation_success",
+        "contract_success",
+        "stop_reason",
+        "raw_output",
+        "prompt_tokens",
+        "completion_tokens",
+        "first_token_latency_ms",
+        "total_latency_ms",
+        "identity_latency_ms",
+        "generation_latency_ms",
+        "backend_total_duration_ns",
+        "attempt_ids",
+        "error_class",
+        "error_message"
+      ],
+      "properties": {
+        "probe_id": {
+          "type": "string",
+          "pattern": "^s1-m[1-4]-(health|think_mode|free_output|schema_output|warm_latency)$"
+        },
+        "request_id": {"type": "string", "minLength": 1},
+        "probe_kind": {
+          "enum": [
+            "health",
+            "think_mode",
+            "free_output",
+            "schema_output",
+            "warm_latency"
+          ]
+        },
+        "model_slot": {"enum": ["M1", "M2", "M3", "M4"]},
+        "model_tag": {
+          "type": "string",
+          "pattern": "^[^\\s:]+:[^\\s:]+$"
+        },
+        "model_digest": {"$ref": "#/$defs/sha256"},
+        "transport": {"const": "ollama_native_chat"},
+        "native_endpoint": {
+          "type": "string",
+          "pattern": "^https?://[^/@]+/api/chat$"
+        },
+        "request_options": {"$ref": "#/$defs/request_options"},
+        "output_enforcement": {"enum": ["prompt_only", "backend_schema"]},
+        "requested_think_mode": {"enum": ["think", "no_think"]},
+        "effective_think_mode": {"enum": ["think", "no_think"]},
+        "think_mode_verified": {"type": "boolean"},
+        "latency_class": {"enum": ["cold", "steady", "warm"]},
+        "transport_success": {"type": "boolean"},
+        "generation_success": {"type": "boolean"},
+        "contract_success": {"type": "boolean"},
+        "stop_reason": {
+          "oneOf": [{"type": "string", "minLength": 1}, {"type": "null"}]
+        },
+        "raw_output": {"oneOf": [{"type": "string"}, {"type": "null"}]},
+        "prompt_tokens": {
+          "oneOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]
+        },
+        "completion_tokens": {
+          "oneOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]
+        },
+        "first_token_latency_ms": {
+          "oneOf": [{"type": "number", "minimum": 0}, {"type": "null"}]
+        },
+        "total_latency_ms": {"type": "number", "minimum": 0},
+        "identity_latency_ms": {"type": "number", "minimum": 0},
+        "generation_latency_ms": {"type": "number", "minimum": 0},
+        "backend_total_duration_ns": {
+          "oneOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]
+        },
+        "attempt_ids": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "error_class": {
+          "oneOf": [{"type": "string", "minLength": 1}, {"type": "null"}]
+        },
+        "error_message": {
+          "oneOf": [{"type": "string", "minLength": 1}, {"type": "null"}]
+        }
+      },
+      "additionalProperties": false
+    },
+    "model_binding_s1": {
+      "type": "object",
+      "required": [
+        "model_slot",
+        "family_label",
+        "requested_tag",
+        "model_tag",
+        "model_digest",
+        "probe_status",
+        "probe_count",
+        "capability_artifact_sha256",
+        "probes"
+      ],
+      "properties": {
+        "model_slot": {"enum": ["M1", "M2", "M3", "M4"]},
+        "family_label": {"type": "string", "minLength": 1},
+        "requested_tag": {
+          "type": "string",
+          "pattern": "^[^\\s:]+:[^\\s:]+$"
+        },
+        "model_tag": {
+          "type": "string",
+          "pattern": "^[^\\s:]+:[^\\s:]+$"
+        },
+        "model_digest": {"$ref": "#/$defs/sha256"},
+        "probe_status": {"enum": ["passed", "blocked"]},
+        "probe_count": {"const": 5},
+        "capability_artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "probes": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/probe_record"}
+        }
+      },
+      "additionalProperties": false
+    },
     "model_preflight": {
       "type": "object",
       "required": ["artifact_type", "status", "probe_count", "model_bindings"],
       "properties": {
         "artifact_type": {"const": "model_preflight_v1"},
-        "status": {"enum": ["reserved_s0", "passed", "blocked"]},
-        "probe_count": {"type": "integer", "enum": [0, 20]},
+        "status": {"const": "reserved_s0"},
+        "probe_count": {"const": 0},
         "model_bindings": {
           "type": "array",
           "minItems": 4,
           "maxItems": 4,
-          "items": {"$ref": "#/$defs/model_binding"}
+          "items": {"$ref": "#/$defs/model_binding_reserved"}
         }
+      },
+      "additionalProperties": false
+    },
+    "fingerprints": {
+      "type": "object",
+      "required": [
+        "prompt_sha256",
+        "config_sha256",
+        "transport_sha256",
+        "benchmark_sha256",
+        "test_fingerprint_sha256"
+      ],
+      "properties": {
+        "prompt_sha256": {"$ref": "#/$defs/sha256"},
+        "config_sha256": {"$ref": "#/$defs/sha256"},
+        "transport_sha256": {"$ref": "#/$defs/sha256"},
+        "benchmark_sha256": {"$ref": "#/$defs/sha256"},
+        "test_fingerprint_sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    },
+    "model_preflight_s1": {
+      "type": "object",
+      "required": [
+        "artifact_type",
+        "status",
+        "probe_count",
+        "model_bindings",
+        "runtime_constants_sha256",
+        "trace_schema_sha256",
+        "fingerprints",
+        "runtime_contract",
+        "blocking_reasons",
+        "s0_preflight_sha256"
+      ],
+      "properties": {
+        "artifact_type": {"const": "model_preflight_v1"},
+        "status": {"enum": ["passed", "blocked"]},
+        "probe_count": {"const": 20},
+        "model_bindings": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {"$ref": "#/$defs/model_binding_s1"}
+        },
+        "runtime_constants_sha256": {"$ref": "#/$defs/sha256"},
+        "trace_schema_sha256": {"$ref": "#/$defs/sha256"},
+        "fingerprints": {"$ref": "#/$defs/fingerprints"},
+        "runtime_contract": {"type": "object"},
+        "blocking_reasons": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "s0_preflight_sha256": {"$ref": "#/$defs/sha256"}
       },
       "additionalProperties": false
     },

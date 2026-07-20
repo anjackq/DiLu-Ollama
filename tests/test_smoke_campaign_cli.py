@@ -115,3 +115,57 @@ def test_non_dry_s0_writes_static_evidence_without_execution(tmp_path: Path) -> 
     assert len(preflight["model_bindings"]) == 4
     assert preflight["probe_count"] == 0
     assert (output_root / "campaign_checkpoint_v0001.json").exists()
+
+
+def test_s1_requires_explicit_live_authorization(tmp_path: Path) -> None:
+    science_lock = tmp_path / "science_lock.json"
+    output_root = tmp_path / "smoke"
+    benchmark = tmp_path / "development_cases.json"
+    benchmark.write_text('{"artifact_type":"development_cases_v1"}', encoding="utf-8")
+    _write_science_lock(science_lock)
+    s0 = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--stage",
+            "S0",
+            "--root",
+            str(output_root),
+            "--science-lock",
+            str(science_lock),
+            "--ollama-version",
+            "0.11.10",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert s0.returncode == 0, s0.stderr
+
+    s1 = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--stage",
+            "S1",
+            "--root",
+            str(output_root),
+            "--science-lock",
+            str(science_lock),
+            "--benchmark-artifact",
+            str(benchmark),
+            "--ollama-version",
+            "0.11.10",
+            "--resume",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert s1.returncode != 0
+    assert "--authorize-live-s1" in s1.stderr
+    assert not (output_root / "RUNTIME_PROTOCOL_LOCK.json").exists()
+    assert not (output_root / "S1_MANIFEST.json").exists()

@@ -16,7 +16,7 @@ import yaml
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from dilu.runtime.path_utils import ensure_parent_dir
+from dilu.runtime.path_utils import ensure_parent_dir, read_json_object_strict
 from dilu.runtime.protocol_locks import (
     build_frozen_protocol,
     build_runtime_protocol_lock,
@@ -317,10 +317,20 @@ def _command_science_lock(args: argparse.Namespace) -> None:
 
 
 def _command_runtime_lock(args: argparse.Namespace) -> None:
+    if args.output.exists():
+        raise FileExistsError(f"Runtime lock output already exists: {args.output}")
     lock = build_runtime_protocol_lock(
-        science_lock=_load_json(args.science_lock), preflight=_load_json(args.preflight)
+        science_lock=read_json_object_strict(
+            args.science_lock,
+            artifact_name="Scientific protocol lock",
+        ),
+        preflight=read_json_object_strict(
+            args.preflight,
+            artifact_name="S1 model preflight",
+        ),
     )
     write_lock_document(args.output, lock)
+    print(f"PASS runtime-lock {document_sha256(lock)}")
 
 
 def _command_freeze(args: argparse.Namespace) -> None:
