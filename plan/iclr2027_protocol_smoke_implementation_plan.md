@@ -12,8 +12,9 @@
 
 - `Task 1`: complete on `feature/iclr2027-protocol-smoke`; canonical science/runtime/final locks, strict dependency verification, safe relative artifact references, and atomic JSONL helpers are implemented.
 - `Task 2`: complete on `feature/iclr2027-protocol-smoke`; the frozen Stress V3 science specification, deterministic design-only sensitivity analysis, lock CLI, and JSON Schemas are implemented.
-- Verification: `465 passed`, Ruff clean, Black clean, `git diff --check` clean; dry runs wrote no artifacts.
-- Next executable task: `Task 3`, the zero-contact resumable campaign skeleton.
+- `Task 3`: complete on `feature/iclr2027-protocol-smoke`; the deterministic 844-item schedule, versioned campaign checkpoint, retry-ID history, resume validation, and zero-contact dry-run CLI are implemented.
+- Verification: `480 passed`, Ruff clean, Black clean, `git diff --check` clean; dry runs wrote no artifacts.
+- Next executable task: `Task 4`, static S0 preflight gates and artifact schemas.
 - Authorization boundary: real S1, Ollama calls, Gym/simulator episodes, sealed test access, and the 3,840-episode campaign have not begun and remain owner-gated.
 
 ---
