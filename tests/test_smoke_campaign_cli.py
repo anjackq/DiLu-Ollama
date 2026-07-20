@@ -1,12 +1,31 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
+from dilu.runtime.protocol_locks import (
+    build_scientific_protocol_lock,
+    write_lock_document,
+)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "run_stress_v3_smoke.py"
+SHA_A = "sha256:" + "a" * 64
+
+
+def _write_science_lock(path: Path) -> None:
+    spec = yaml.safe_load(
+        (ROOT / "protocol" / "iclr2027" / "stress_v3_science.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    lock = build_scientific_protocol_lock(spec=spec, sensitivity_sha256=SHA_A)
+    write_lock_document(path, lock)
 
 
 def test_full_dry_run_prints_exact_budget_and_writes_nothing(tmp_path: Path) -> None:
@@ -57,3 +76,42 @@ def test_dry_run_does_not_import_ollama_client(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert '"code": 0' in result.stdout
     assert '"forbidden": []' in result.stdout
+
+
+def test_non_dry_s0_writes_static_evidence_without_execution(tmp_path: Path) -> None:
+    science_lock = tmp_path / "science_lock.json"
+    output_root = tmp_path / "s0"
+    _write_science_lock(science_lock)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--stage",
+            "S0",
+            "--root",
+            str(output_root),
+            "--science-lock",
+            str(science_lock),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "direct_model_calls=0" in result.stdout
+    assert "total_simulator_episodes=0" in result.stdout
+    assert "S0 PASS artifacts=6" in result.stdout
+    manifest = json.loads(
+        (output_root / "S0_MANIFEST.json").read_text(encoding="utf-8")
+    )
+    preflight = json.loads(
+        (output_root / "model_preflight.json").read_text(encoding="utf-8")
+    )
+    assert manifest["model_calls"] == 0
+    assert manifest["simulator_episodes"] == 0
+    assert len(preflight["model_bindings"]) == 4
+    assert preflight["probe_count"] == 0
+    assert (output_root / "campaign_checkpoint_v0001.json").exists()

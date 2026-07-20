@@ -1,0 +1,340 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "smoke_artifacts.schema.json",
+  "oneOf": [
+    {"$ref": "#/$defs/model_preflight"},
+    {"$ref": "#/$defs/environment_inventory"},
+    {"$ref": "#/$defs/smoke_gate_bundle"},
+    {"$ref": "#/$defs/s0_preflight"},
+    {"$ref": "#/$defs/s0_manifest"}
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "gate": {
+      "type": "object",
+      "required": [
+        "gate_id",
+        "inputs",
+        "denominator",
+        "predicate",
+        "expected",
+        "observed",
+        "severity",
+        "passed",
+        "reason"
+      ],
+      "properties": {
+        "gate_id": {"type": "string", "minLength": 1},
+        "inputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "denominator": {"type": "integer", "minimum": 0},
+        "predicate": {"type": "string", "minLength": 1},
+        "expected": {},
+        "observed": {},
+        "severity": {"enum": ["fatal", "warning"]},
+        "passed": {"type": "boolean"},
+        "reason": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "resolved_condition": {
+      "type": "object",
+      "required": [
+        "condition_id",
+        "policy_content",
+        "output_enforcement",
+        "execution_mode",
+        "config_sha256",
+        "prompt_sha256",
+        "parser_mode",
+        "resolver_mode",
+        "fallback_policy",
+        "trace_level"
+      ],
+      "properties": {
+        "condition_id": {"type": "string", "pattern": "^c[01]{3}$"},
+        "policy_content": {
+          "enum": ["historical_dilu_2024", "modular_harness"]
+        },
+        "output_enforcement": {"enum": ["prompt_only", "backend_schema"]},
+        "execution_mode": {"enum": ["unshielded_operational", "shielded"]},
+        "config_sha256": {"$ref": "#/$defs/sha256"},
+        "prompt_sha256": {"$ref": "#/$defs/sha256"},
+        "parser_mode": {"const": "strict_only"},
+        "resolver_mode": {"const": "disabled"},
+        "fallback_policy": {"const": "fixed_idle"},
+        "trace_level": {"const": "mandatory_scientific"}
+      },
+      "additionalProperties": false
+    },
+    "model_binding": {
+      "type": "object",
+      "required": [
+        "model_slot",
+        "family_label",
+        "requested_tag",
+        "model_digest",
+        "probe_status",
+        "probes"
+      ],
+      "properties": {
+        "model_slot": {"enum": ["M1", "M2", "M3", "M4"]},
+        "family_label": {"type": "string", "minLength": 1},
+        "requested_tag": {
+          "type": "string",
+          "pattern": "^[^\\s:]+:[^\\s:]+$"
+        },
+        "model_digest": {
+          "oneOf": [
+            {"type": "null"},
+            {"$ref": "#/$defs/sha256"}
+          ]
+        },
+        "probe_status": {"enum": ["reserved_for_s1", "passed", "blocked"]},
+        "probes": {"type": "array"}
+      },
+      "additionalProperties": false
+    },
+    "model_preflight": {
+      "type": "object",
+      "required": ["artifact_type", "status", "probe_count", "model_bindings"],
+      "properties": {
+        "artifact_type": {"const": "model_preflight_v1"},
+        "status": {"enum": ["reserved_s0", "passed", "blocked"]},
+        "probe_count": {"type": "integer", "enum": [0, 20]},
+        "model_bindings": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {"$ref": "#/$defs/model_binding"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "environment_inventory": {
+      "type": "object",
+      "required": [
+        "artifact_type",
+        "python",
+        "os",
+        "hardware",
+        "packages",
+        "ollama",
+        "collection_mode"
+      ],
+      "properties": {
+        "artifact_type": {"const": "environment_inventory_v1"},
+        "python": {
+          "type": "object",
+          "required": ["version", "implementation"],
+          "properties": {
+            "version": {"type": "string", "minLength": 1},
+            "implementation": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "os": {
+          "type": "object",
+          "required": ["name", "release", "machine", "processor"],
+          "properties": {
+            "name": {"type": "string", "minLength": 1},
+            "release": {"type": "string", "minLength": 1},
+            "machine": {"type": "string", "minLength": 1},
+            "processor": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        "hardware": {
+          "type": "object",
+          "required": [
+            "physical_cpu_count",
+            "logical_cpu_count",
+            "memory_total_bytes"
+          ],
+          "properties": {
+            "physical_cpu_count": {
+              "oneOf": [
+                {"type": "integer", "minimum": 1},
+                {"type": "null"}
+              ]
+            },
+            "logical_cpu_count": {
+              "oneOf": [
+                {"type": "integer", "minimum": 1},
+                {"type": "null"}
+              ]
+            },
+            "memory_total_bytes": {"type": "integer", "minimum": 1}
+          },
+          "additionalProperties": false
+        },
+        "packages": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {"type": "string", "minLength": 1}
+        },
+        "ollama": {
+          "type": "object",
+          "required": ["version", "status"],
+          "properties": {
+            "version": {
+              "oneOf": [
+                {"type": "string", "minLength": 1},
+                {"type": "null"}
+              ]
+            },
+            "status": {"enum": ["provided_static", "deferred_to_s1"]}
+          },
+          "additionalProperties": false
+        },
+        "collection_mode": {"const": "static_no_model_contact"}
+      },
+      "additionalProperties": false
+    },
+    "source_state": {
+      "type": "object",
+      "required": [
+        "revision",
+        "working_tree_clean",
+        "dirty_paths",
+        "dirty_patch_sha256",
+        "code_fingerprint_sha256",
+        "test_fingerprint_sha256"
+      ],
+      "properties": {
+        "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "working_tree_clean": {"type": "boolean"},
+        "dirty_paths": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?![A-Za-z]:)(?!/).+"
+          }
+        },
+        "dirty_patch_sha256": {
+          "oneOf": [
+            {"type": "null"},
+            {"$ref": "#/$defs/sha256"}
+          ]
+        },
+        "code_fingerprint_sha256": {"$ref": "#/$defs/sha256"},
+        "test_fingerprint_sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    },
+    "smoke_gate_bundle": {
+      "type": "object",
+      "required": ["artifact_type", "stage", "status", "gates"],
+      "properties": {
+        "artifact_type": {"const": "smoke_gate_bundle_v1"},
+        "stage": {"const": "S0"},
+        "status": {"const": "passed"},
+        "gates": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "items": {"$ref": "#/$defs/gate"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "s0_preflight": {
+      "type": "object",
+      "required": [
+        "artifact_type",
+        "status",
+        "resolved_conditions",
+        "model_preflight",
+        "environment_inventory",
+        "source_state",
+        "gates",
+        "science_lock_sha256",
+        "protocol_constants_sha256",
+        "trace_schema_sha256",
+        "runtime_binding_status",
+        "model_calls",
+        "simulator_episodes"
+      ],
+      "properties": {
+        "artifact_type": {"const": "s0_preflight_bundle_v1"},
+        "status": {"enum": ["passed", "blocked"]},
+        "resolved_conditions": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/resolved_condition"}
+        },
+        "model_preflight": {"$ref": "#/$defs/model_preflight"},
+        "environment_inventory": {"$ref": "#/$defs/environment_inventory"},
+        "source_state": {"$ref": "#/$defs/source_state"},
+        "gates": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "items": {"$ref": "#/$defs/gate"}
+        },
+        "science_lock_sha256": {"$ref": "#/$defs/sha256"},
+        "protocol_constants_sha256": {"$ref": "#/$defs/sha256"},
+        "trace_schema_sha256": {"$ref": "#/$defs/sha256"},
+        "runtime_binding_status": {
+          "const": "provisional_s0_not_claim_bearing"
+        },
+        "model_calls": {"const": 0},
+        "simulator_episodes": {"const": 0}
+      },
+      "additionalProperties": false
+    },
+    "manifest_artifact": {
+      "type": "object",
+      "required": ["relative_path", "sha256"],
+      "properties": {
+        "relative_path": {
+          "enum": [
+            "resolved_conditions.csv",
+            "model_preflight.json",
+            "environment_inventory.json",
+            "s0_gates.json",
+            "s0_preflight.json"
+          ]
+        },
+        "sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    },
+    "s0_manifest": {
+      "type": "object",
+      "required": [
+        "artifact_type",
+        "status",
+        "model_calls",
+        "simulator_episodes",
+        "source_state_sha256",
+        "artifacts"
+      ],
+      "properties": {
+        "artifact_type": {"const": "s0_manifest_v1"},
+        "status": {"const": "passed"},
+        "model_calls": {"const": 0},
+        "simulator_episodes": {"const": 0},
+        "source_state_sha256": {"$ref": "#/$defs/sha256"},
+        "artifacts": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/manifest_artifact"}
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
