@@ -52,3 +52,30 @@
 - Completed Stress V3 implementation: Tasks 1-2.
 - Next prerequisite: Task 3 deterministic 240-case candidate generator and category contract registry.
 - No candidate artifact, simulator episode, model call, or sealed content was generated or accessed.
+
+## 2026-07-21: Task 3
+
+### Implemented
+
+- Added an immutable 10-row `CATEGORY_CONTRACTS` registry spanning the six approved transform families and retaining valid action/semantic contrasts, required event IDs, target identities, closed-loop evidence, endpoint predicates, and one adversarial shortcut policy per category.
+- Added the exact frozen candidate role order: two development, two held-out nuisance, two mirrored, two held-out event-composition, and one same-partition reserve for each coverage role.
+- Added deterministic expansion to 120 counterfactual pairs and 240 candidate cases with unique pair seeds, shared A/B nuisance and prefix hashes, explicit coverage partitions, and one declared intervention field per pair.
+- Added global and per-directional-category left/right target balancing checks and fail-closed category/action/semantic contract validation.
+- Added canonical byte generation with explicit generator version/master seed and a self-verifying benchmark fingerprint.
+- Added a non-overwriting `--write` CLI and a read-only `--check` mode that performs two independent in-memory regenerations before optional byte comparison.
+
+### Verification
+
+- Task 3 generator tests: `7 passed`.
+- Combined Stress V3 Tasks 1-3 tests: `17 passed`.
+- Full repository regression: `527 passed`, with three pre-existing `pygame/pkg_resources` dependency warnings.
+- Ruff, Black, `compileall`, file-size policy, and `git diff --check`: pass.
+- Read-only CLI check: 120 pairs, 240 cases, 488,455 canonical bytes, and no output path created.
+- Candidate fingerprint: `sha256:6c068756721246021e66cb01c82243e2c33a97be5f88db1b350ef59767fbc3b1`.
+- Candidate byte scan found no local user, Desktop, or dissertation path tokens.
+
+### Gates
+
+- Completed Stress V3 implementation: Tasks 1-3.
+- Next prerequisite: Task 4 corrected temporal and directional predicates.
+- Candidate generation is design-only evidence; no candidate has passed simulator solvability or benchmark acceptance.
