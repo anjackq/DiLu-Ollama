@@ -28,3 +28,27 @@
 - Completed Stress V3 implementation: Task 1.
 - Next prerequisite: Task 2 canonical observable snapshots and single-intervention audit.
 - Behavioral smoke Task 7 remains deferred until Stress V3 Tasks 1-8 and the required integration surfaces exist.
+
+## 2026-07-21: Task 2
+
+### Implemented
+
+- Added immutable canonical observable snapshots containing only decision-time ego/traffic kinematics and stable track IDs.
+- Excluded future events, scenario roles, endpoint predicates, target labels, and other evaluator-only metadata from the observable snapshot API.
+- Added deterministic nuisance-state and shared-prefix hashes, with explicit intervention-path removal and fail-closed unknown-path handling.
+- Added ID-keyed canonical scenario diffs so vehicle/event input order does not create false differences while every nested physical or event change remains visible.
+- Added opt-in `require_explicit_ids` normalization for Stress V3 vehicle/event identity stability without changing legacy Stress V2 defaults.
+- Tested mirrored directional changes separately from nuisance drift; an undeclared speed change remains visible as both actual- and normalized-target-speed drift.
+
+### Verification
+
+- Task 2 snapshot tests: `5 passed`.
+- Snapshot plus legacy task-benchmark compatibility tests: `56 passed`, with three pre-existing `pygame/pkg_resources` dependency warnings.
+- Full repository regression: `520 passed`, with the same three pre-existing dependency warnings.
+- Ruff, Black, `compileall`, file-size policy, and `git diff --check`: pass.
+
+### Gates
+
+- Completed Stress V3 implementation: Tasks 1-2.
+- Next prerequisite: Task 3 deterministic 240-case candidate generator and category contract registry.
+- No candidate artifact, simulator episode, model call, or sealed content was generated or accessed.

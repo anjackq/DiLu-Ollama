@@ -172,7 +172,11 @@ def _normalize_event(
     return event
 
 
-def normalize_scenario_spec(raw: Any) -> Dict[str, Any]:
+def normalize_scenario_spec(
+    raw: Any,
+    *,
+    require_explicit_ids: bool = False,
+) -> Dict[str, Any]:
     if not raw:
         return {}
     if not isinstance(raw, dict):
@@ -202,6 +206,10 @@ def normalize_scenario_spec(raw: Any) -> Dict[str, Any]:
         if not isinstance(item, dict):
             raise ValueError(f"scenario_spec.vehicles[{idx}] must be a JSON object.")
         item = dict(item)
+        if require_explicit_ids and not str(item.get("id") or "").strip():
+            raise ValueError(
+                f"scenario_spec.vehicles[{idx}] requires an explicit vehicle id."
+            )
         item.setdefault("id", f"vehicle_{idx:02d}")
         vehicle = _normalize_vehicle_spec(item, f"vehicles[{idx}]", seen_ids)
         normalized_vehicles.append(vehicle)
