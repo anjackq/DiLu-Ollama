@@ -101,3 +101,30 @@
 - Completed implementation: Tasks 1-5.
 - Next implementation task: Task 6 deterministic S1F fault injection.
 - Still owner-gated and not executed: real S1 transport probes, Ollama inference, Gym/simulator episodes, sealed test access, or the 3,840-episode confirmatory campaign.
+
+## 2026-07-21: Task 6
+
+### Implemented
+
+- Added a deterministic S1F fault-injection audit covering the exact 12-branch protocol set: strict-valid, recoverable-but-strict-rejected, invalid, empty, timeout, unavailable action, fixed-IDLE fallback, three ordered shield overrides, transport drift, and trace-write failure.
+- Exercised the production scientific transport client, strict action resolver, fixed fallback policy, shield stack, runtime failure taxonomy, and typed trace-write exception through in-process fixtures. The fixtures make zero external model calls and run zero simulator episodes.
+- Added immutable, self-hashed audit records with preserved attempt IDs, syntax and action-availability status, fallback/final actions, shield-stage provenance, fail-fast status, and typed error classification.
+- Added deterministic non-overwriting `fault_injection_audit.csv` generation. Missing, reordered, duplicated, tampered, or failed mandatory branches block the audit.
+- Added an S1F smoke-runner path that requires `--resume`, verifies the scientific lock, model preflight, and runtime-lock dependency chain, and refuses execution unless every S1 probe work item is complete.
+- Kept S1F isolated from behavioral stages and left the campaign checkpoint byte-identical after the audit.
+
+### Verification
+
+- Task 6 tests: `4 passed`.
+- Related transport, action-resolution, shield, trace, campaign, CLI, and protocol-lock regression tests: `52 passed`.
+- Full repository regression: `510 passed`, with three pre-existing `pygame/pkg_resources` dependency warnings.
+- Ruff, Black, `compileall`, and `git diff --check`: pass.
+- S1F dry run: zero model calls, zero simulator episodes, zero sealed-test episodes, and no output directory created.
+- The generated audit contains exactly 12 passing branches, zero external model calls, zero simulator episodes, and deterministic row-level evidence hashes.
+- Transport-profile drift is blocked before identity inspection or POST; trace-write failure raises before execution and does not enter fallback handling.
+
+### Gates
+
+- Completed implementation: Tasks 1-6.
+- Next implementation task: Task 7 S2-S4 behavioral execution and trace wiring.
+- Still owner-gated and not executed: real S1 transport probes, Ollama inference, Gym/simulator episodes, sealed test access, or the 3,840-episode confirmatory campaign.

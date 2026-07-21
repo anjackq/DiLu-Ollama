@@ -37,6 +37,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--campaign-id", default="stress_v3_smoke")
     parser.add_argument("--science-lock", type=Path)
+    parser.add_argument("--runtime-lock", type=Path)
     parser.add_argument(
         "--protocol-constants",
         type=Path,
@@ -123,6 +124,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if "S1" in stages:
         return _run_s1(args, stages, schedule)
+    if "S1F" in stages:
+        return _run_s1f(args, stages, schedule)
     campaign = SmokeCampaign.open(
         args.root,
         campaign_id=args.campaign_id,
@@ -191,6 +194,60 @@ def _run_s1(args: argparse.Namespace, stages: tuple[str, ...], schedule: Any) ->
     if outcome.status != "passed":
         print("S1 is blocked; no runtime protocol lock was created.")
         return 2
+    return 0
+
+
+def _run_s1f(args: argparse.Namespace, stages: tuple[str, ...], schedule: Any) -> int:
+    from dilu.runtime.fault_injection import (
+        build_fault_injection_audit,
+        write_fault_injection_audit,
+    )
+    from dilu.runtime.protocol_locks import verify_runtime_dependencies
+
+    if stages != ("S1F",):
+        raise ValueError(
+            "The S1F fault-injection runner cannot combine behavioral stages."
+        )
+    if not args.resume:
+        raise ValueError("S1F requires --resume from a passed S1 campaign.")
+    if args.science_lock is None:
+        raise ValueError("S1F requires --science-lock.")
+    if args.runtime_lock is None:
+        raise ValueError("S1F requires --runtime-lock.")
+
+    science_lock = read_json_object_strict(
+        args.science_lock,
+        artifact_name="Scientific protocol lock",
+    )
+    runtime_lock = read_json_object_strict(
+        args.runtime_lock,
+        artifact_name="Runtime protocol lock",
+    )
+    preflight = read_json_object_strict(
+        args.root / "model_preflight.json",
+        artifact_name="Model preflight",
+    )
+    verify_runtime_dependencies(
+        runtime_lock,
+        science_lock=science_lock,
+        preflight=preflight,
+    )
+    campaign = SmokeCampaign.open(
+        args.root,
+        campaign_id=args.campaign_id,
+        schedule=schedule,
+        resume=True,
+        force_new_version=args.force_new_version,
+    )
+    if campaign.pending_items(("S1",)):
+        raise ValueError("S1F requires every S1 transport probe to be completed.")
+
+    audit = build_fault_injection_audit()
+    artifact = write_fault_injection_audit(
+        audit,
+        args.root / "fault_injection_audit.csv",
+    )
+    print(f"S1F PASS branches={len(audit.rows)} artifact={artifact.name}")
     return 0
 
 
