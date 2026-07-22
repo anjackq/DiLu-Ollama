@@ -121,7 +121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 def _candidate_outcomes(path: Path) -> tuple[CandidateValidationOutcome, ...]:
     document = _typed_rows_document(
         path,
-        artifact_type="stress_v3_candidate_outcomes_v1",
+        artifact_type="stress_v3_candidate_outcomes_v2",
         field="outcomes",
     )
     return tuple(CandidateValidationOutcome(**_mapping(item)) for item in document)
@@ -132,7 +132,7 @@ def _candidate_trajectories(
 ) -> tuple[Mapping[str, object], ...]:
     document = _typed_rows_document(
         path,
-        artifact_type="stress_v3_candidate_trajectories_v1",
+        artifact_type="stress_v3_candidate_trajectories_v2",
         field="trajectories",
     )
     return tuple(_mapping(item) for item in document)
@@ -176,13 +176,14 @@ def _typed_rows_document(
         "schema_version",
         field,
         "schedule_sha256",
+        "campaign_provenance",
         count_field,
         "content_sha256",
     }
     document_fields = frozenset(document)
     if document_fields != frozenset(bound_fields):
         raise ValueError(f"{artifact_type} fields drifted from the bound schema.")
-    if document["artifact_type"] != artifact_type or document["schema_version"] != 1:
+    if document["artifact_type"] != artifact_type or document["schema_version"] != 2:
         raise ValueError(f"{artifact_type} identity drifted.")
     rows = document[field]
     if not isinstance(rows, list):
@@ -200,6 +201,22 @@ def _typed_rows_document(
         raise ValueError(f"{artifact_type} content hash did not verify.")
     if document[count_field] != len(rows):
         raise ValueError(f"{artifact_type} row count drifted.")
+    provenance = document["campaign_provenance"]
+    required_provenance = {
+        "campaign_manifest_sha256",
+        "authorization_sha256",
+        "source_state_sha256",
+        "runtime_binding_sha256",
+        "schedule_sha256",
+        "invocation_completion_sha256s",
+        "invocation_ledger_sha256",
+    }
+    if (
+        not isinstance(provenance, Mapping)
+        or set(provenance) != required_provenance
+        or provenance["schedule_sha256"] != schedule_sha256
+    ):
+        raise ValueError(f"{artifact_type} campaign provenance drifted.")
     return rows
 
 

@@ -227,17 +227,40 @@ $smokeDate = '20260713'
 $protocolRoot = "results/analysis/stress_v3_protocol_$protocolId"
 $validationRoot = "results/analysis/stress_v3_validation/$benchmarkVersion"
 $privateValidationRoot = "results/secure/stress_v3/$benchmarkVersion"
+$candidateBundle = "$privateValidationRoot/candidates.json"
+$candidateCampaignRoot = "$privateValidationRoot/candidate_campaign"
+$shortcutCampaignRoot = "$privateValidationRoot/shortcut_campaign"
+$authorizationRoot = "results/secure/stress_v3_authorization/$benchmarkVersion"
 $smokeRoot = "results/analysis/stress_v3_smoke_$smokeDate"
 $mainRoot = "results/analysis/stress_v3_main_$protocolId"
 
 # Pre-validation: provenance, sensitivity, and science lock.
 python scripts/extract_original_dilu_prompt.py --revision 1eed4ed --verify
+python scripts/generate_dilu_highway_reactive_stress_v3.py --write --output "$candidateBundle"
+python scripts/generate_dilu_highway_reactive_stress_v3.py --check --output "$candidateBundle"
 python scripts/stress_v3_protocol.py sensitivity --spec protocol/iclr2027/stress_v3_science.yaml --output "$protocolRoot/protocol/sensitivity_analysis.csv"
 python scripts/stress_v3_protocol.py science-lock --spec protocol/iclr2027/stress_v3_science.yaml --sensitivity "$protocolRoot/protocol/sensitivity_analysis.csv" --output "$protocolRoot/protocol/SCIENTIFIC_PROTOCOL_LOCK.json"
 python scripts/stress_v3_protocol.py verify --artifact "$protocolRoot/protocol/SCIENTIFIC_PROTOCOL_LOCK.json"
 
-# Pre-S1: independently validate and verify the public content-hiding seal.
-python scripts/validate_and_seal_stress_v3.py --science-lock "$protocolRoot/protocol/SCIENTIFIC_PROTOCOL_LOCK.json" --private-output-root "$privateValidationRoot" --audit-output-root "$validationRoot" --public-output benchmarks/dilu_highway_reactive_stress_v3 --verify
+# Pre-candidate: audit the exact 720-episode schedule without creating a root.
+python scripts/run_stress_v3_validation.py --phase candidate --candidate-bundle "$candidateBundle" --science-lock "$protocolRoot/protocol/SCIENTIFIC_PROTOCOL_LOCK.json" --root "$candidateCampaignRoot" --max-episodes 1 --dry-run
+
+# Candidate authorization is created only after a clean checkpoint and a fresh
+# owner review of source/runtime/schedule hashes. It lives outside the campaign.
+python scripts/prepare_stress_v3_validation_authorization.py --candidate-bundle "$candidateBundle" --science-lock "$protocolRoot/protocol/SCIENTIFIC_PROTOCOL_LOCK.json" --config config.yaml --authorization-id owner-approved-candidate-v1 --output "$authorizationRoot/CANDIDATE_AUTHORIZATION.json"
+
+# Separately approved canaries: first one episode, then the next five. The same
+# 720-budget authorization does not authorize the later shortcut campaign.
+python scripts/run_stress_v3_validation.py --phase candidate --candidate-bundle "$candidateBundle" --science-lock "$protocolRoot/protocol/SCIENTIFIC_PROTOCOL_LOCK.json" --config config.yaml --root "$candidateCampaignRoot" --authorization "$authorizationRoot/CANDIDATE_AUTHORIZATION.json" --max-episodes 1 --authorize-live-non-llm-validation
+python scripts/run_stress_v3_validation.py --phase candidate --candidate-bundle "$candidateBundle" --science-lock "$protocolRoot/protocol/SCIENTIFIC_PROTOCOL_LOCK.json" --config config.yaml --root "$candidateCampaignRoot" --authorization "$authorizationRoot/CANDIDATE_AUTHORIZATION.json" --max-episodes 5 --resume --authorize-live-non-llm-validation
+
+# Complete the remaining candidate invocations only under a new explicit owner
+# decision. Freeze the resulting 80-pair selection before changing phase.
+# The 1,560-episode shortcut runner and its separate authorization must be
+# implemented and verified before this index may include an executable command.
+
+# Pre-S1: only after both ledgers complete, independently seal and verify.
+python scripts/validate_and_seal_stress_v3.py --candidate-bundle "$candidateBundle" --candidate-outcomes "$candidateCampaignRoot/candidate_outcomes.json" --candidate-trajectories "$candidateCampaignRoot/candidate_trajectories.json" --shortcut-outcomes "$shortcutCampaignRoot/shortcut_outcomes.json" --shortcut-trajectories "$shortcutCampaignRoot/shortcut_trajectories.json" --science-lock "$protocolRoot/protocol/SCIENTIFIC_PROTOCOL_LOCK.json" --benchmark-version "$benchmarkVersion" --private-output-root "$privateValidationRoot/sealed" --audit-output-root "$validationRoot" --public-output benchmarks/dilu_highway_reactive_stress_v3 --verify
 
 # Authorized S0/S1: produce static/preflight evidence without opening sealed test content.
 python scripts/run_stress_v3_smoke.py --stage S0,S1 --science-lock "$protocolRoot/protocol/SCIENTIFIC_PROTOCOL_LOCK.json" --seal benchmarks/dilu_highway_reactive_stress_v3/STRESS_V3_SEAL.json --development-cases benchmarks/dilu_highway_reactive_stress_v3/development_cases.json --root "$smokeRoot" --resume
@@ -277,7 +300,9 @@ The only valid progression is:
 
 ```text
 SCIENTIFIC_PROTOCOL_LOCK.json
-  -> candidate validation
+  -> 720-episode candidate campaign
+  -> immutable 80-pair selection
+  -> separately authorized 1,560-episode shortcut campaign
   -> STRESS_V3_SEAL.json
   -> transport-only S1
   -> RUNTIME_PROTOCOL_LOCK.json

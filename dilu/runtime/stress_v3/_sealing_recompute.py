@@ -74,6 +74,40 @@ def recompute_candidate_outcomes(
     )
 
 
+def recompute_candidate_outcome(
+    pairs: tuple[CounterfactualPair, ...],
+    work: object,
+    trajectory: Mapping[str, object],
+) -> CandidateValidationOutcome:
+    """Independently recompute one candidate outcome before persistence."""
+
+    if not isinstance(trajectory, Mapping) or set(trajectory) != {
+        "work_id",
+        "trace",
+        "replay_steps",
+    }:
+        raise ValueError("Candidate trajectory wrapper fields drifted.")
+    if trajectory["work_id"] != getattr(work, "work_id", None):
+        raise ValueError("Candidate trajectory ownership drifted.")
+    context = _case_context(pairs)
+    case_id = getattr(work, "case_id", None)
+    if case_id not in context:
+        raise ValueError("Candidate work item case is outside the frozen pairs.")
+    pair, case = context[case_id]
+    if getattr(work, "pair_id", None) != pair.pair_id:
+        raise ValueError("Candidate work item pair ownership drifted.")
+    row = _recompute_row(work, pair, case, trajectory)
+    return CandidateValidationOutcome(
+        work_id=str(row["work_id"]),
+        completed=bool(row["completed"]),
+        intent_correct=bool(row["intent_correct"]),
+        replay_valid=bool(row["replay_valid"]),
+        terminal_safe=bool(row["terminal_safe"]),
+        evidence_complete=bool(row["evidence_complete"]),
+        error=row["error"],
+    )
+
+
 def recompute_shortcut_outcomes(
     pairs: tuple[CounterfactualPair, ...],
     schedule: Sequence[object],
@@ -354,4 +388,8 @@ def _optional_text(name: str, value: object) -> None:
         raise ValueError(f"{name} must be null or non-empty canonical text.")
 
 
-__all__ = ["recompute_candidate_outcomes", "recompute_shortcut_outcomes"]
+__all__ = [
+    "recompute_candidate_outcome",
+    "recompute_candidate_outcomes",
+    "recompute_shortcut_outcomes",
+]

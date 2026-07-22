@@ -489,3 +489,68 @@
   dependency warnings; scoped Ruff, `compileall`, and `git diff --check` pass.
 - No Gym episode, Ollama request, authorization artifact, benchmark selection,
   or sealed-case access was created.
+
+## 2026-07-22: Audited candidate canary execution patch
+
+### Implemented
+
+- Frozen the approved candidate-runtime baseline at commit `56fae3a` before
+  adding any live-run safety behavior.
+- Added mandatory live invocation caps. Every candidate invocation binds its
+  exact `max_episodes`, completed prefix, and ordered work IDs before the
+  Gym-backed runner can be imported.
+- Added append-only intent and completion artifacts. Interrupted invocations
+  resume the same work set and cap; cap drift, multiple unfinished intents,
+  artifact replacement, and provenance drift fail closed.
+- Upgraded episode artifacts to schema v2 with invocation ownership, raw
+  episode hash, independently verified outcome, and outcome hash. Old episode
+  formats are not admitted to the formal ledger.
+- Moved independent replay recomputation into the persistence boundary as well
+  as the execution loop. Scientific negative outcomes remain admissible when
+  evidence is complete and replay-valid; malformed evidence is written only
+  to the fault diagnostic surface.
+- Cross-checked every persisted outcome against complete-ledger independent
+  recomputation before candidate selection and finalization.
+- Corrected the Phase 6 ordering to candidate campaign, immutable selection,
+  separately authorized shortcut campaign, final seal, smoke, and main run.
+
+### Verification before independent review
+
+- Canary-focused regression: `41 passed`.
+- All Stress V3 tests plus non-LLM baseline regression: `164 passed`, with the
+  three existing `pygame/pkg_resources` dependency warnings.
+- Full repository regression: `695 passed`, with the same three warnings.
+- Scoped Ruff, Black, `compileall`, and `git diff --check` pass after final
+  formatting. Repository-wide Ruff and Black remain blocked by pre-existing
+  notebook and legacy-file debt outside this patch (`61` Ruff findings and
+  `51` Black candidates); unrelated files were not changed.
+
+### Gates
+
+- No Gym/simulator episode, Ollama request, authorization artifact, benchmark
+  selection, shortcut run, final seal, or sealed-case access was produced.
+- Authorization preparation remains blocked until this patch is independently
+  reviewed, committed, and the clean source/runtime/schedule hashes are shown
+  to the owner for a new explicit live-run decision.
+
+## 2026-07-22: Candidate canary safety review closed
+
+- The initial independent review rejected the patch on five P1 issues:
+  Gym-backed import ordering, crash-attempt budget expansion, concurrent work
+  claims, runtime-lineage tampering, and incomplete finalization provenance.
+- Added Gym-free preflight imports, append-only per-work attempt claims,
+  create-new episode/fault writes, strict four-field runtime lineage checks,
+  and complete invocation-ledger provenance for final artifacts.
+- A follow-up TOCTOU test demonstrated that an already-open store could
+  consume a self-consistently rewritten episode. Central verified reads now
+  reconcile the on-disk ledger and recheck reference hash, invocation,
+  attempt, lineage, and recomputed outcome before use.
+- Final independent review verdict: `Approve`; no P0 or P1 remains.
+- Final verification: canary-focused `53 passed`; complete Stress V3 plus
+  non-LLM regression `171 passed`; full repository `702 passed`. The same
+  three pre-existing dependency warnings remain.
+- Scoped Ruff, Black, `compileall`, and `git diff --check` pass. Repository-wide
+  checks retain unrelated legacy debt: `61` Ruff findings and `50` Black
+  candidates.
+- No Gym/simulator episode, Ollama request, authorization artifact, benchmark
+  selection, shortcut result, final seal, or sealed-case access was produced.

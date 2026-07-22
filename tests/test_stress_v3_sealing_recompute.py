@@ -6,6 +6,7 @@ import pytest
 
 from dilu.runtime.stress_v3._sealing_recompute import (
     _replay_spec,
+    recompute_candidate_outcome,
     recompute_candidate_outcomes,
 )
 from dilu.runtime.stress_v3.generator import generate_candidate_pairs
@@ -30,6 +31,41 @@ def test_recomputation_does_not_mark_an_invalid_replay_as_valid() -> None:
     assert outcomes[0].completed is False
     assert outcomes[0].replay_valid is False
     assert outcomes[0].terminal_safe is False
+
+
+def test_single_episode_recomputation_preserves_a_valid_negative_outcome() -> None:
+    fixture = sealing_fixture(build_bundle=False)
+    schedule = build_candidate_validation_schedule(fixture["pairs"])
+    expected = next(
+        item
+        for item in fixture["candidate_outcomes"]
+        if not item.completed and item.evidence_complete and item.replay_valid
+    )
+    work = next(item for item in schedule if item.work_id == expected.work_id)
+    trajectory = next(
+        item
+        for item in fixture["candidate_trajectories"]
+        if item["work_id"] == work.work_id
+    )
+
+    outcome = recompute_candidate_outcome(fixture["pairs"], work, trajectory)
+
+    assert outcome.work_id == work.work_id
+    assert outcome.completed is False
+    assert outcome.evidence_complete is True
+    assert outcome.replay_valid is True
+    assert outcome.error is None
+
+
+def test_single_episode_recomputation_rejects_forged_marker() -> None:
+    fixture = sealing_fixture(build_bundle=False)
+    schedule = build_candidate_validation_schedule(fixture["pairs"])
+    work = schedule[0]
+    trajectory = deepcopy(fixture["candidate_trajectories"][0])
+    trajectory["replay_steps"][0]["marker_ids"] = ["forged_recovery"]
+
+    with pytest.raises(ValueError, match="marker.*derived|marker.*drift"):
+        recompute_candidate_outcome(fixture["pairs"], work, trajectory)
 
 
 def test_replay_spec_uses_compiled_event_and_marker_contracts() -> None:

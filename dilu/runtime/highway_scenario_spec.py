@@ -2,7 +2,6 @@ import copy
 from typing import Any, Dict, List, MutableSet, Optional, Tuple
 
 import numpy as np
-from highway_env.vehicle.behavior import IDMVehicle
 
 
 LaneIndex = Tuple[str, str, int]
@@ -47,19 +46,25 @@ def _normalize_lane_reference(value: Any, field_name: str) -> str:
     return lane_reference
 
 
-def _normalize_vehicle_spec(item: Dict[str, Any], field_prefix: str, seen_ids: Optional[set] = None) -> Dict[str, Any]:
+def _normalize_vehicle_spec(
+    item: Dict[str, Any], field_prefix: str, seen_ids: Optional[set] = None
+) -> Dict[str, Any]:
     vehicle_id = str(item.get("id") or "").strip()
     if not vehicle_id:
         raise ValueError(f"scenario_spec.{field_prefix}.id cannot be empty.")
     if seen_ids is not None:
         if vehicle_id in seen_ids:
-            raise ValueError(f"scenario_spec contains duplicate vehicle id `{vehicle_id}`.")
+            raise ValueError(
+                f"scenario_spec contains duplicate vehicle id `{vehicle_id}`."
+            )
         seen_ids.add(vehicle_id)
 
     vehicle: Dict[str, Any] = {
         "id": vehicle_id,
         "role": str(item.get("role") or "traffic").strip() or "traffic",
-        "speed_mps": _validate_speed(item.get("speed_mps", 22.0), f"{field_prefix}.speed_mps"),
+        "speed_mps": _validate_speed(
+            item.get("speed_mps", 22.0), f"{field_prefix}.speed_mps"
+        ),
         "enable_lane_change": bool(item.get("enable_lane_change", False)),
     }
     vehicle["target_speed_mps"] = _validate_speed(
@@ -70,7 +75,9 @@ def _normalize_vehicle_spec(item: Dict[str, Any], field_prefix: str, seen_ids: O
     if "lane_rank" in item:
         vehicle["lane_rank"] = _as_int(item["lane_rank"], f"{field_prefix}.lane_rank")
     elif "lane_offset" in item:
-        vehicle["lane_offset"] = _as_int(item["lane_offset"], f"{field_prefix}.lane_offset")
+        vehicle["lane_offset"] = _as_int(
+            item["lane_offset"], f"{field_prefix}.lane_offset"
+        )
     else:
         vehicle["lane_offset"] = 0
 
@@ -80,12 +87,18 @@ def _normalize_vehicle_spec(item: Dict[str, Any], field_prefix: str, seen_ids: O
         x_offset = _as_float(item["x_offset_m"], f"{field_prefix}.x_offset_m")
         role = vehicle["role"].lower()
         if role in {"lead", "front", "left_front", "right_front"} and x_offset <= 0:
-            raise ValueError(f"scenario_spec vehicle `{vehicle_id}` front-role x_offset_m must be positive.")
+            raise ValueError(
+                f"scenario_spec vehicle `{vehicle_id}` front-role x_offset_m must be positive."
+            )
         if role in {"rear", "left_rear", "right_rear"} and x_offset >= 0:
-            raise ValueError(f"scenario_spec vehicle `{vehicle_id}` rear-role x_offset_m must be negative.")
+            raise ValueError(
+                f"scenario_spec vehicle `{vehicle_id}` rear-role x_offset_m must be negative."
+            )
         vehicle["x_offset_m"] = x_offset
     else:
-        raise ValueError(f"scenario_spec vehicle `{vehicle_id}` must define x_m or x_offset_m.")
+        raise ValueError(
+            f"scenario_spec vehicle `{vehicle_id}` must define x_m or x_offset_m."
+        )
     return vehicle
 
 
@@ -116,16 +129,22 @@ def _normalize_event(
     if event_type == "spawn_vehicle":
         vehicle_raw = item.get("vehicle")
         if not isinstance(vehicle_raw, dict):
-            raise ValueError(f"scenario_spec event `{event_id}` must define a vehicle object.")
+            raise ValueError(
+                f"scenario_spec event `{event_id}` must define a vehicle object."
+            )
         vehicle = _normalize_vehicle_spec(vehicle_raw, f"{field_prefix}.vehicle")
         if "lane_offset" in vehicle:
             vehicle["lane_reference"] = _normalize_lane_reference(
-                vehicle_raw.get("lane_reference", item.get("lane_reference", "scenario_ego")),
+                vehicle_raw.get(
+                    "lane_reference", item.get("lane_reference", "scenario_ego")
+                ),
                 f"{field_prefix}.vehicle.lane_reference",
             )
         vehicle_id = vehicle["id"]
         if vehicle_id in all_vehicle_ids:
-            raise ValueError(f"scenario_spec contains duplicate vehicle id `{vehicle_id}`.")
+            raise ValueError(
+                f"scenario_spec contains duplicate vehicle id `{vehicle_id}`."
+            )
         all_vehicle_ids.add(vehicle_id)
         event["vehicle"] = vehicle
         return event
@@ -134,13 +153,17 @@ def _normalize_event(
     if not vehicle_id:
         raise ValueError(f"scenario_spec event `{event_id}` must define vehicle_id.")
     if vehicle_id not in all_vehicle_ids and vehicle_id not in initial_vehicle_ids:
-        raise ValueError(f"scenario_spec event `{event_id}` references unknown vehicle `{vehicle_id}`.")
+        raise ValueError(
+            f"scenario_spec event `{event_id}` references unknown vehicle `{vehicle_id}`."
+        )
     event["vehicle_id"] = vehicle_id
 
     if "lane_rank" in item:
         event["lane_rank"] = _as_int(item["lane_rank"], f"{field_prefix}.lane_rank")
     if "lane_offset" in item:
-        event["lane_offset"] = _as_int(item["lane_offset"], f"{field_prefix}.lane_offset")
+        event["lane_offset"] = _as_int(
+            item["lane_offset"], f"{field_prefix}.lane_offset"
+        )
         event["lane_reference"] = _normalize_lane_reference(
             item.get("lane_reference", "scenario_ego"),
             f"{field_prefix}.lane_reference",
@@ -153,9 +176,13 @@ def _normalize_event(
     if "x_m" in item:
         event["x_m"] = _as_float(item["x_m"], f"{field_prefix}.x_m")
     if "x_offset_m" in item:
-        event["x_offset_m"] = _as_float(item["x_offset_m"], f"{field_prefix}.x_offset_m")
+        event["x_offset_m"] = _as_float(
+            item["x_offset_m"], f"{field_prefix}.x_offset_m"
+        )
     if "speed_mps" in item:
-        event["speed_mps"] = _validate_speed(item["speed_mps"], f"{field_prefix}.speed_mps")
+        event["speed_mps"] = _validate_speed(
+            item["speed_mps"], f"{field_prefix}.speed_mps"
+        )
     if "target_speed_mps" in item:
         event["target_speed_mps"] = _validate_speed(
             item["target_speed_mps"],
@@ -166,9 +193,13 @@ def _normalize_event(
     if event_type == "set_speed" and "speed_mps" not in event:
         raise ValueError(f"scenario_spec event `{event_id}` must define speed_mps.")
     if event_type == "set_target_speed" and "target_speed_mps" not in event:
-        raise ValueError(f"scenario_spec event `{event_id}` must define target_speed_mps.")
+        raise ValueError(
+            f"scenario_spec event `{event_id}` must define target_speed_mps."
+        )
     if event_type == "set_lane_change" and "enable_lane_change" not in event:
-        raise ValueError(f"scenario_spec event `{event_id}` must define enable_lane_change.")
+        raise ValueError(
+            f"scenario_spec event `{event_id}` must define enable_lane_change."
+        )
     return event
 
 
@@ -268,14 +299,18 @@ def _lane_count(env: Any, lane_from: str, lane_to: str) -> int:
     try:
         return len(graph[lane_from][lane_to])
     except Exception as exc:
-        raise ValueError(f"Cannot resolve lanes for highway segment {lane_from!r}->{lane_to!r}.") from exc
+        raise ValueError(
+            f"Cannot resolve lanes for highway segment {lane_from!r}->{lane_to!r}."
+        ) from exc
 
 
 def _lane_index(env: Any, lane_rank: int) -> LaneIndex:
     lane_from, lane_to = _lane_graph_endpoints(env)
     count = _lane_count(env, lane_from, lane_to)
     if lane_rank < 0 or lane_rank >= count:
-        raise ValueError(f"scenario_spec lane_rank {lane_rank} is outside available lanes 0..{count - 1}.")
+        raise ValueError(
+            f"scenario_spec lane_rank {lane_rank} is outside available lanes 0..{count - 1}."
+        )
     return lane_from, lane_to, int(lane_rank)
 
 
@@ -286,7 +321,9 @@ def _vehicle_x(vehicle: Any) -> Optional[float]:
         return None
 
 
-def _set_vehicle_state(vehicle: Any, env: Any, lane_rank: int, x_m: float, speed_mps: float) -> LaneIndex:
+def _set_vehicle_state(
+    vehicle: Any, env: Any, lane_rank: int, x_m: float, speed_mps: float
+) -> LaneIndex:
     lane_index = _lane_index(env, lane_rank)
     lane = env.unwrapped.road.network.get_lane(lane_index)
     vehicle.lane_index = lane_index
@@ -322,8 +359,16 @@ def _move_vehicle(
     return lane_index
 
 
-def _add_idm_vehicle(env: Any, vehicle_spec: Dict[str, Any], ego_lane_rank: int, ego_x: float) -> IDMVehicle:
-    lane_rank = int(vehicle_spec.get("lane_rank", ego_lane_rank + int(vehicle_spec.get("lane_offset", 0))))
+def _add_idm_vehicle(
+    env: Any, vehicle_spec: Dict[str, Any], ego_lane_rank: int, ego_x: float
+) -> Any:
+    from highway_env.vehicle.behavior import IDMVehicle
+
+    lane_rank = int(
+        vehicle_spec.get(
+            "lane_rank", ego_lane_rank + int(vehicle_spec.get("lane_offset", 0))
+        )
+    )
     if "x_m" in vehicle_spec:
         x_m = float(vehicle_spec["x_m"])
     else:
@@ -402,7 +447,9 @@ def _vehicle_by_benchmark_id(env: Any, vehicle_id: str) -> Any:
     return None
 
 
-def apply_highway_scenario_spec(env: Any, case: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def apply_highway_scenario_spec(
+    env: Any, case: Optional[Dict[str, Any]]
+) -> Dict[str, Any]:
     spec = normalize_scenario_spec((case or {}).get("scenario_spec"))
     if not spec:
         return {
@@ -467,7 +514,8 @@ def apply_highway_scenario_events(
     due_events = [
         event
         for event in events
-        if int(event.get("step", -1)) == int(step_idx) and str(event.get("id")) not in applied_event_ids
+        if int(event.get("step", -1)) == int(step_idx)
+        and str(event.get("id")) not in applied_event_ids
     ]
     if not due_events:
         return {
@@ -482,7 +530,9 @@ def apply_highway_scenario_events(
     ego = getattr(uenv, "vehicle", None)
     road = getattr(uenv, "road", None)
     if ego is None or road is None:
-        raise ValueError("scenario_spec events require an env with ego vehicle and road.")
+        raise ValueError(
+            "scenario_spec events require an env with ego vehicle and road."
+        )
     ego_lane_rank = int(getattr(ego, "lane_index", (None, None, 0))[2])
     scenario_ego_lane_rank = _scenario_ego_lane_rank(spec, ego_lane_rank)
     ego_x = _vehicle_x(ego) or 0.0
@@ -499,13 +549,17 @@ def apply_highway_scenario_events(
             if "lane_rank" in vehicle_spec:
                 resolved_lane_rank = int(vehicle_spec["lane_rank"])
             elif "lane_offset" in vehicle_spec:
-                resolved_lane_reference, reference_lane_rank = _resolve_lane_offset_reference(
-                    vehicle_spec,
-                    scenario_ego_lane_rank=scenario_ego_lane_rank,
-                    current_ego_lane_rank=ego_lane_rank,
-                    vehicle_current_lane_rank=None,
+                resolved_lane_reference, reference_lane_rank = (
+                    _resolve_lane_offset_reference(
+                        vehicle_spec,
+                        scenario_ego_lane_rank=scenario_ego_lane_rank,
+                        current_ego_lane_rank=ego_lane_rank,
+                        vehicle_current_lane_rank=None,
+                    )
                 )
-                resolved_lane_rank = int(reference_lane_rank) + int(vehicle_spec["lane_offset"])
+                resolved_lane_rank = int(reference_lane_rank) + int(
+                    vehicle_spec["lane_offset"]
+                )
                 vehicle_spec["lane_rank"] = resolved_lane_rank
                 vehicle_spec.pop("lane_offset", None)
             vehicle = _add_idm_vehicle(env, vehicle_spec, ego_lane_rank, ego_x)
@@ -517,16 +571,20 @@ def apply_highway_scenario_events(
                     f"scenario_spec event `{event_id}` references missing vehicle `{event['vehicle_id']}`."
                 )
             if event_type == "reposition_vehicle":
-                current_lane_rank = int(getattr(vehicle, "lane_index", (None, None, ego_lane_rank))[2])
+                current_lane_rank = int(
+                    getattr(vehicle, "lane_index", (None, None, ego_lane_rank))[2]
+                )
                 if "lane_rank" in event:
                     lane_rank = int(event["lane_rank"])
                     resolved_lane_rank = lane_rank
                 elif "lane_offset" in event:
-                    resolved_lane_reference, reference_lane_rank = _resolve_lane_offset_reference(
-                        event,
-                        scenario_ego_lane_rank=scenario_ego_lane_rank,
-                        current_ego_lane_rank=ego_lane_rank,
-                        vehicle_current_lane_rank=current_lane_rank,
+                    resolved_lane_reference, reference_lane_rank = (
+                        _resolve_lane_offset_reference(
+                            event,
+                            scenario_ego_lane_rank=scenario_ego_lane_rank,
+                            current_ego_lane_rank=ego_lane_rank,
+                            vehicle_current_lane_rank=current_lane_rank,
+                        )
                     )
                     lane_rank = int(reference_lane_rank) + int(event["lane_offset"])
                     resolved_lane_rank = lane_rank
@@ -534,7 +592,16 @@ def apply_highway_scenario_events(
                     lane_rank = current_lane_rank
                     resolved_lane_rank = lane_rank
                 current_x = _vehicle_x(vehicle) or ego_x
-                x_m = float(event.get("x_m", ego_x + float(event["x_offset_m"]) if "x_offset_m" in event else current_x))
+                x_m = float(
+                    event.get(
+                        "x_m",
+                        (
+                            ego_x + float(event["x_offset_m"])
+                            if "x_offset_m" in event
+                            else current_x
+                        ),
+                    )
+                )
                 _move_vehicle(
                     vehicle,
                     env,

@@ -12,6 +12,7 @@ from ..protocol_locks import (
     document_sha256,
     verify_lock_document,
 )
+from ._candidate_inputs import load_candidate_pairs
 from ._category_contracts import CATEGORY_CONTRACTS
 from ._reviewer_package import package_reviewer_artifacts, private_leak_tokens
 from ._sealed_access_log import append_sealed_access_record
@@ -303,20 +304,6 @@ def open_sealed_cases(
     append_sealed_access_record(Path(access_log_path), record_body)
     private_document = _read_private_document(resolved_private)
     return verify_private_sealed_document(private_document, seal)
-
-
-def load_candidate_pairs(path: Path) -> tuple[CounterfactualPair, ...]:
-    document = read_json_object_strict(path, artifact_name="Stress V3 candidate bundle")
-    values = document.get("pairs")
-    if not isinstance(values, list):
-        raise ValueError("Candidate bundle requires a pair list.")
-    pairs = tuple(load_pair_document(item) for item in values)
-    expected = json.loads(candidate_bundle_bytes(generate_candidate_pairs()))
-    if document != expected:
-        raise ValueError(
-            "Candidate bundle did not verify by deterministic regeneration."
-        )
-    return pairs
 
 
 def _read_private_document(path: Path) -> dict[str, object]:

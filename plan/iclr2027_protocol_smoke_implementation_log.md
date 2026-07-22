@@ -226,3 +226,43 @@
 - No real model call or simulator episode was run. The next live operation is
   still an explicit owner-authorized candidate invocation, not S2-S4 or the
   1,560-episode shortcut matrix.
+
+## 2026-07-22: Pre-S1 candidate canary boundary
+
+- Added a required invocation-level episode cap to the separate pre-S1
+  candidate workflow. The first intended canary is one episode and the second
+  is the next five, covering one causal pair across A/B and three policy roles.
+- Bound each invocation to authorization, source state, runtime binding,
+  schedule, completed prefix, and exact ordered work IDs before any Gym-backed
+  import or execution.
+- Added append-only invocation intent/completion artifacts and schema-v2
+  episode artifacts with independently recomputed verified outcomes.
+- Recovery after a crash preserves the original invocation budget and work
+  set; malformed evidence and provenance drift cannot enter the completed
+  ledger.
+- Updated the protocol order: 720 candidate episodes precede immutable
+  selection; the separately authorized 1,560-episode shortcut campaign must
+  complete before final sealing and S1-S5 progression.
+- Verification before independent review: canary-focused `41 passed`, complete
+  Stress V3 plus non-LLM regression `164 passed`, and full repository
+  regression `695 passed`. Scoped static checks pass; repository-wide Ruff and
+  Black retain unrelated legacy debt.
+- No live authorization, Gym/simulator episode, model request, benchmark
+  selection, shortcut result, final seal, or paper-facing evidence was
+  produced.
+
+## 2026-07-22: Pre-S1 candidate canary safety review closed
+
+- Independent review first identified five P1 safety gaps; all were repaired
+  with Gym-free cap preflight, at-most-once attempt claims, exclusive artifact
+  creation, frozen runtime lineage validation, and full invocation provenance.
+- A reviewer-generated post-open artifact rewrite also fails closed after
+  adding reconciliation and verified reads at every evidence-consumption
+  boundary.
+- Final reviewer verdict: `Approve`, with no remaining P0/P1.
+- Final checks: focused `53 passed`, Stress V3/non-LLM `171 passed`, and full
+  repository `702 passed`; three existing dependency warnings remain.
+- Scoped Ruff, Black, `compileall`, and diff checks pass; repository-wide
+  lint/format checks still report unrelated debt (`61` Ruff, `50` Black).
+- The patch remains execution-neutral: no authorization, Gym episode, Ollama
+  call, sealed access, benchmark selection, or paper-facing result exists.

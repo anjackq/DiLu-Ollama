@@ -25,7 +25,8 @@ def finalize_candidate_campaign(
         raise ValueError(
             "Candidate campaign is incomplete; all 720 episodes are required."
         )
-    trajectories = store.trajectories()
+    trajectories, persisted_outcomes = store.verified_evidence()
+    provenance = store.complete_invocation_provenance()
     if len(trajectories) != 720:
         raise ValueError("Candidate campaign requires exactly 720 trajectories.")
     outcomes = recompute_candidate_outcomes(
@@ -33,22 +34,28 @@ def finalize_candidate_campaign(
         plan.schedule,
         trajectories,
     )
+    if persisted_outcomes != outcomes:
+        raise ValueError(
+            "Persisted verified outcomes conflict with independent recomputation."
+        )
     selection = select_validated_candidates(plan.pairs, plan.schedule, outcomes)
     paths = _finalization_paths(store.root)
     trajectory_document = _hashed_document(
         {
-            "artifact_type": "stress_v3_candidate_trajectories_v1",
-            "schema_version": 1,
+            "artifact_type": "stress_v3_candidate_trajectories_v2",
+            "schema_version": 2,
             "schedule_sha256": plan.schedule_sha256,
+            "campaign_provenance": provenance,
             "trajectory_count": len(trajectories),
             "trajectories": list(trajectories),
         }
     )
     outcome_document = _hashed_document(
         {
-            "artifact_type": "stress_v3_candidate_outcomes_v1",
-            "schema_version": 1,
+            "artifact_type": "stress_v3_candidate_outcomes_v2",
+            "schema_version": 2,
             "schedule_sha256": plan.schedule_sha256,
+            "campaign_provenance": provenance,
             "outcome_count": len(outcomes),
             "outcomes": [item.to_dict() for item in outcomes],
         }
@@ -56,8 +63,10 @@ def finalize_candidate_campaign(
     selection_document = _hashed_document(
         {
             **selection.to_dict(),
-            "schema_version": 1,
+            "artifact_type": "stress_v3_candidate_selection_v2",
+            "schema_version": 2,
             "schedule_sha256": plan.schedule_sha256,
+            "campaign_provenance": provenance,
         }
     )
     documents = {

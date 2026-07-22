@@ -17,7 +17,6 @@ from .runtime_cases import (
 )
 from .runtime_evidence import StressV3RuntimeEvidenceAdapter
 from .schema import CounterfactualPair
-from .validation_policies import resolve_candidate_policy
 
 
 @dataclass(frozen=True)
@@ -124,6 +123,8 @@ def execute_candidate_work_item(
         item.simulator_case.case_id: item for item in plan.runtime_bundles
     }
     bundle = bundle_by_case[work.case_id]
+    from .validation_policies import resolve_candidate_policy
+
     policy = resolve_candidate_policy(work, bundle)
     evidence_adapter = StressV3RuntimeEvidenceAdapter(
         case_id=work.case_id,
