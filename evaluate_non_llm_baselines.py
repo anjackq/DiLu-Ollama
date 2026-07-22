@@ -75,6 +75,19 @@ from dilu.runtime.safety_shields import (
     LANE_RIGHT_ACTION_ID,
     SLOWER_ACTION_ID,
 )
+from dilu.runtime.stress_v3.validation import (
+    OracleBaselinePolicyAdapter,
+    OraclePolicyProtocolAdapter,
+)
+from dilu.runtime.stress_v3.runtime_cases import StressV3RuntimeBundle
+from dilu.runtime.stress_v3.runtime_evidence import (
+    MarkerState,
+    StressV3RuntimeEvidenceAdapter,
+    advance_marker_program,
+    initial_marker_state,
+    simulator_snapshot_from_env,
+    vehicle_positions_from_env,
+)
 from dilu.scenario.envScenario import EnvScenario
 
 
@@ -95,7 +108,9 @@ LLM_SCORE_FIELDS = {
 }
 
 
-def filter_cases(case_set: dict[str, Any], categories: Optional[str], limit: Optional[int]) -> dict[str, Any]:
+def filter_cases(
+    case_set: dict[str, Any], categories: Optional[str], limit: Optional[int]
+) -> dict[str, Any]:
     selected = list(case_set.get("cases") or [])
     if categories:
         requested = {token.strip() for token in categories.split(",") if token.strip()}
@@ -114,13 +129,25 @@ def metric_thresholds(config: dict[str, Any]) -> dict[str, float]:
     return {
         "ttc_threshold_sec": float(config.get("metrics_ttc_threshold_sec", 2.0)),
         "headway_threshold_m": float(config.get("metrics_headway_threshold_m", 15.0)),
-        "rear_ttc_threshold_sec": float(config.get("metrics_rear_ttc_threshold_sec", 2.5)),
-        "rear_headway_threshold_m": float(config.get("metrics_rear_headway_threshold_m", 12.0)),
-        "low_speed_blocking_threshold_mps": float(config.get("metrics_low_speed_blocking_threshold_mps", 8.5)),
-        "blocking_front_gap_safe_m": float(config.get("metrics_blocking_front_gap_safe_m", 25.0)),
-        "blocking_front_ttc_safe_sec": float(config.get("metrics_blocking_front_ttc_safe_sec", 4.0)),
+        "rear_ttc_threshold_sec": float(
+            config.get("metrics_rear_ttc_threshold_sec", 2.5)
+        ),
+        "rear_headway_threshold_m": float(
+            config.get("metrics_rear_headway_threshold_m", 12.0)
+        ),
+        "low_speed_blocking_threshold_mps": float(
+            config.get("metrics_low_speed_blocking_threshold_mps", 8.5)
+        ),
+        "blocking_front_gap_safe_m": float(
+            config.get("metrics_blocking_front_gap_safe_m", 25.0)
+        ),
+        "blocking_front_ttc_safe_sec": float(
+            config.get("metrics_blocking_front_ttc_safe_sec", 4.0)
+        ),
         "stop_threshold_mps": float(config.get("metrics_stop_threshold_mps", 0.5)),
-        "near_stop_threshold_mps": float(config.get("metrics_near_stop_threshold_mps", 2.0)),
+        "near_stop_threshold_mps": float(
+            config.get("metrics_near_stop_threshold_mps", 2.0)
+        ),
     }
 
 
@@ -146,17 +173,45 @@ def run_baseline_episode(
     env_config_map: dict[str, dict[str, Any]],
     env_type: str,
     case: dict[str, Any],
-    policy: BaselinePolicy,
+    policy: BaselinePolicy | OracleBaselinePolicyAdapter,
     safety_shields_enabled: bool,
+    stress_v3_protocol_adapter: Optional[OraclePolicyProtocolAdapter] = None,
+    stress_v3_runtime_bundle: Optional[StressV3RuntimeBundle] = None,
+    stress_v3_evidence_adapter: Optional[StressV3RuntimeEvidenceAdapter] = None,
+    stress_v3_work_id: Optional[str] = None,
 ) -> dict[str, Any]:
+    if stress_v3_evidence_adapter is not None:
+        if stress_v3_protocol_adapter is not None:
+            raise ValueError("Use one canonical Stress V3 evidence owner.")
+        if stress_v3_runtime_bundle is None or not stress_v3_work_id:
+            raise ValueError(
+                "Stress V3 evidence requires a runtime bundle and work ID."
+            )
+    policy_case = case
+    if stress_v3_runtime_bundle is not None:
+        if not isinstance(stress_v3_runtime_bundle, StressV3RuntimeBundle):
+            raise ValueError("Stress V3 runtime bundle must use the typed contract.")
+        if case != stress_v3_runtime_bundle.simulator_case.to_dict():
+            raise ValueError(
+                "Stress V3 simulator case drifted from its runtime bundle."
+            )
+        policy_case = stress_v3_runtime_bundle.policy_view.to_dict()
     seed = int(case["seed"])
-    case_env_config, case_env_snapshot = build_case_env_config(env_config_map, env_type, case)
-    max_steps = benchmark_max_steps(case, case_env_snapshot, int(config.get("simulation_duration", 30)))
+    case_env_config, case_env_snapshot = build_case_env_config(
+        env_config_map, env_type, case
+    )
+    max_steps = benchmark_max_steps(
+        case, case_env_snapshot, int(config.get("simulation_duration", 30))
+    )
     thresholds = metric_thresholds(config)
     rng = random.Random(stable_seed(policy.name, case.get("case_id"), seed))
     expert_mode = policy.control_mode == EXPERT_CONTROL_MODE
-    effective_safety_shields = bool(safety_shields_enabled and policy.spec.safety_shield_compatible)
-    baseline_metadata = policy.spec.to_metadata(safety_shields_enabled=effective_safety_shields)
+    effective_safety_shields = bool(
+        safety_shields_enabled and policy.spec.safety_shield_compatible
+    )
+    baseline_metadata = policy.spec.to_metadata(
+        safety_shields_enabled=effective_safety_shields
+    )
     started = time.time()
     env = gym.make(env_type)
 
@@ -174,6 +229,7 @@ def run_baseline_episode(
     benchmark_evaluator: Optional[BenchmarkEpisodeEvaluator] = None
     applied_event_ids: set[str] = set()
     expert_meta: dict[str, Any] = {}
+    marker_state: Optional[MarkerState] = None
 
     try:
         env.unwrapped.configure(case_env_config[env_type])
@@ -191,6 +247,8 @@ def run_baseline_episode(
             env,
             scenario_spec_metadata={**scenario_meta, **expert_meta},
         )
+        if stress_v3_runtime_bundle is not None:
+            marker_state = initial_marker_state(simulator_snapshot_from_env(env))
         final_info = dict(info or {})
 
         for step_idx in range(1, max_steps + 1):
@@ -201,9 +259,16 @@ def run_baseline_episode(
                 applied_event_ids=applied_event_ids,
             )
             decision_started = time.time()
-            previous_lane_rank = vehicle_snapshot(getattr(env.unwrapped, "vehicle", None)).lane_rank
+            before_snapshot = (
+                simulator_snapshot_from_env(env)
+                if stress_v3_runtime_bundle is not None
+                else None
+            )
+            previous_lane_rank = vehicle_snapshot(
+                getattr(env.unwrapped, "vehicle", None)
+            ).lane_rank
             if expert_mode:
-                decision = policy.decide(env, case, step_idx, rng)
+                decision = policy.decide(env, policy_case, step_idx, rng)
                 decision_elapsed = max(0.0, time.time() - decision_started)
                 proposed_action = None
                 action = None
@@ -226,7 +291,7 @@ def run_baseline_episode(
                     **dict(event_meta),
                 }
             else:
-                decision = policy.decide(env, case, step_idx, rng)
+                decision = policy.decide(env, policy_case, step_idx, rng)
                 decision_elapsed = max(0.0, time.time() - decision_started)
                 proposed_action = int(decision.action_id)
                 decision_meta = {
@@ -240,7 +305,9 @@ def run_baseline_episode(
                     **dict(event_meta),
                 }
                 if effective_safety_shields:
-                    action, shield_meta = _apply_reactive_safety_shields(proposed_action, scenario, decision_meta)
+                    action, shield_meta = _apply_reactive_safety_shields(
+                        proposed_action, scenario, decision_meta
+                    )
                 else:
                     action = proposed_action
                     shield_meta = {
@@ -256,7 +323,9 @@ def run_baseline_episode(
             crashed = bool(final_info.get("crashed", False))
             steps += 1
             reward_sum += float(reward)
-            current_lane_rank = vehicle_snapshot(getattr(env.unwrapped, "vehicle", None)).lane_rank
+            current_lane_rank = vehicle_snapshot(
+                getattr(env.unwrapped, "vehicle", None)
+            ).lane_rank
             if expert_mode:
                 if (
                     previous_lane_rank is not None
@@ -279,19 +348,59 @@ def run_baseline_episode(
                     "final_action_id": int(inferred_action),
                     "expert_vehicle_autonomous": True,
                 }
-                counts["lane_change"] += int(inferred_action in (LANE_LEFT_ACTION_ID, LANE_RIGHT_ACTION_ID))
-                if previous_action is not None and {previous_action, inferred_action} == {FASTER_ACTION_ID, SLOWER_ACTION_ID}:
+                counts["lane_change"] += int(
+                    inferred_action in (LANE_LEFT_ACTION_ID, LANE_RIGHT_ACTION_ID)
+                )
+                if previous_action is not None and {
+                    previous_action,
+                    inferred_action,
+                } == {FASTER_ACTION_ID, SLOWER_ACTION_ID}:
                     counts["flap_accel_decel"] += 1
                 previous_action = int(inferred_action)
             else:
-                action_context = {**shield_meta, **event_meta, "action_id": int(action), "final_action_id": int(action)}
-                counts["lane_change_shield"] += int(bool(shield_meta.get("lane_change_shield_applied", False)))
-                counts["longitudinal_safety_shield"] += int(bool(shield_meta.get("longitudinal_safety_shield_applied", False)))
-                counts["flow_recovery_shield"] += int(bool(shield_meta.get("flow_recovery_shield_applied", False)))
-                counts["lane_change"] += int(action in (LANE_LEFT_ACTION_ID, LANE_RIGHT_ACTION_ID))
-                if previous_action is not None and {previous_action, action} == {FASTER_ACTION_ID, SLOWER_ACTION_ID}:
+                action_context = {
+                    **shield_meta,
+                    **event_meta,
+                    "action_id": int(action),
+                    "final_action_id": int(action),
+                }
+                counts["lane_change_shield"] += int(
+                    bool(shield_meta.get("lane_change_shield_applied", False))
+                )
+                counts["longitudinal_safety_shield"] += int(
+                    bool(shield_meta.get("longitudinal_safety_shield_applied", False))
+                )
+                counts["flow_recovery_shield"] += int(
+                    bool(shield_meta.get("flow_recovery_shield_applied", False))
+                )
+                counts["lane_change"] += int(
+                    action in (LANE_LEFT_ACTION_ID, LANE_RIGHT_ACTION_ID)
+                )
+                if previous_action is not None and {previous_action, action} == {
+                    FASTER_ACTION_ID,
+                    SLOWER_ACTION_ID,
+                }:
                     counts["flap_accel_decel"] += 1
                 previous_action = int(action)
+            if stress_v3_runtime_bundle is not None:
+                if marker_state is None or before_snapshot is None:
+                    raise ValueError("Stress V3 marker state was not initialized.")
+                after_snapshot = simulator_snapshot_from_env(env, crashed=crashed)
+                marker_transition = advance_marker_program(
+                    stress_v3_runtime_bundle.marker_program,
+                    marker_state,
+                    step_index=step_idx,
+                    before=before_snapshot,
+                    after=after_snapshot,
+                    applied_event_ids=tuple(
+                        event_meta.get("benchmark_event_ids") or ()
+                    ),
+                    executed_action_id=int(action_context["final_action_id"]),
+                )
+                marker_state = marker_transition.state
+                action_context["stress_v3_marker_ids"] = list(
+                    marker_transition.marker_ids
+                )
             step_metrics = traffic_metrics(env, thresholds)
             if step_metrics.get("ego_speed_mps") is not None:
                 speed = float(step_metrics["ego_speed_mps"])
@@ -317,14 +426,47 @@ def run_baseline_episode(
                     info=final_info,
                     action_context=action_context,
                 )
+            if stress_v3_evidence_adapter is not None:
+                stress_v3_evidence_adapter.record_step(
+                    step_index=step_idx,
+                    proposed_action_id=(
+                        None if proposed_action is None else int(proposed_action)
+                    ),
+                    executed_action_id=int(action_context["final_action_id"]),
+                    event_records=tuple(event_meta.get("benchmark_events") or ()),
+                    event_ids=tuple(event_meta.get("benchmark_event_ids") or ()),
+                    marker_ids=tuple(action_context.get("stress_v3_marker_ids") or ()),
+                    after=after_snapshot,
+                    vehicle_x_by_id=vehicle_positions_from_env(env),
+                    crashed=crashed,
+                )
+            if stress_v3_protocol_adapter is not None:
+                stress_v3_protocol_adapter.record_step(
+                    step_index=step_idx,
+                    proposed_action_id=(
+                        None if proposed_action is None else int(proposed_action)
+                    ),
+                    executed_action_id=int(action_context["final_action_id"]),
+                    execution_mode=(
+                        "shielded"
+                        if effective_safety_shields
+                        else "unshielded_operational"
+                    ),
+                    event_records=tuple(event_meta.get("benchmark_events") or ()),
+                    event_ids=tuple(event_meta.get("benchmark_event_ids") or ()),
+                )
             action_trace.append(
                 {
                     "step_idx": step_idx,
-                    "proposed_action_id": None if proposed_action is None else int(proposed_action),
+                    "proposed_action_id": (
+                        None if proposed_action is None else int(proposed_action)
+                    ),
                     "action_id": int(action_context["final_action_id"]),
                     "decision_reason": decision.reason,
                     "decision_elapsed_sec": round(decision_elapsed, 6),
-                    "shield_applied": bool(shield_meta.get("reactive_safety_shield_applied", False)),
+                    "shield_applied": bool(
+                        shield_meta.get("reactive_safety_shield_applied", False)
+                    ),
                     "baseline_control_mode": policy.control_mode,
                 }
             )
@@ -347,7 +489,11 @@ def run_baseline_episode(
         stop_reason = "completed"
 
     duration_sec = time.time() - started
-    benchmark_metrics = benchmark_evaluator.finalize(crashed=crashed, episode_stop_reason=stop_reason) if benchmark_evaluator is not None else {}
+    benchmark_metrics = (
+        benchmark_evaluator.finalize(crashed=crashed, episode_stop_reason=stop_reason)
+        if benchmark_evaluator is not None
+        else {}
+    )
     decisions = max(steps, 1)
     episode = {
         "seed": seed,
@@ -411,10 +557,14 @@ def run_baseline_episode(
         "rear_ttc_danger_steps": int(counts["rear_ttc_danger"]),
         "rear_ttc_danger_rate": round(counts["rear_ttc_danger"] / decisions, 4),
         "rear_headway_violation_steps": int(counts["rear_headway_violation"]),
-        "rear_headway_violation_rate": round(counts["rear_headway_violation"] / decisions, 4),
+        "rear_headway_violation_rate": round(
+            counts["rear_headway_violation"] / decisions, 4
+        ),
         "low_speed_blocking_steps": int(counts["low_speed_blocking"]),
         "low_speed_blocking_rate": round(counts["low_speed_blocking"] / decisions, 4),
-        "min_ego_speed_mps": round(float(min_speed), 4) if min_speed is not None else None,
+        "min_ego_speed_mps": (
+            round(float(min_speed), 4) if min_speed is not None else None
+        ),
         "stopped_ever": bool(counts["stopped"] > 0),
         "stop_steps": int(counts["stopped"]),
         "stop_rate": round(counts["stopped"] / decisions, 4),
@@ -427,11 +577,17 @@ def run_baseline_episode(
         "lane_change_shield_reason_counts": {},
         "unsafe_lane_change_attempt_count": int(counts["lane_change_shield"]),
         "longitudinal_safety_shield_count": int(counts["longitudinal_safety_shield"]),
-        "longitudinal_safety_shield_rate": round(counts["longitudinal_safety_shield"] / decisions, 4),
+        "longitudinal_safety_shield_rate": round(
+            counts["longitudinal_safety_shield"] / decisions, 4
+        ),
         "longitudinal_safety_shield_reason_counts": {},
-        "unsafe_longitudinal_action_attempt_count": int(counts["longitudinal_safety_shield"]),
+        "unsafe_longitudinal_action_attempt_count": int(
+            counts["longitudinal_safety_shield"]
+        ),
         "flow_recovery_shield_count": int(counts["flow_recovery_shield"]),
-        "flow_recovery_shield_rate": round(counts["flow_recovery_shield"] / decisions, 4),
+        "flow_recovery_shield_rate": round(
+            counts["flow_recovery_shield"] / decisions, 4
+        ),
         "flow_recovery_reason_counts": {},
         "flap_accel_decel_count": int(counts["flap_accel_decel"]),
         "flap_accel_decel_rate": round(counts["flap_accel_decel"] / decisions, 4),
@@ -445,6 +601,27 @@ def run_baseline_episode(
         **expert_meta,
         **benchmark_metrics,
     }
+    if stress_v3_runtime_bundle is not None:
+        episode.update(
+            {
+                "stress_v3_runtime_adapter_version": stress_v3_runtime_bundle.lineage.adapter_version,
+                "stress_v3_runtime_case_sha256": stress_v3_runtime_bundle.lineage.runtime_case_sha256,
+                "stress_v3_source_pair_fingerprint": stress_v3_runtime_bundle.lineage.source_pair_fingerprint,
+                "stress_v3_simulator_seed": stress_v3_runtime_bundle.lineage.simulator_seed,
+            }
+        )
+    if stress_v3_evidence_adapter is not None:
+        episode["stress_v3_trajectory"] = stress_v3_evidence_adapter.finalize(
+            work_id=str(stress_v3_work_id),
+            reported_task_completed=bool(benchmark_metrics.get("task_completed")),
+            terminal_safe=bool(error is None and not crashed),
+            error=error,
+        )
+    if stress_v3_protocol_adapter is not None:
+        episode["stress_v3_protocol_trace"] = stress_v3_protocol_adapter.finalize(
+            terminal_safe=bool(error is None and not crashed),
+            error=error,
+        ).to_dict()
     episode = augment_behavior_aware_benchmark_episode(episode)
     episode = compute_split_scores_for_episode(episode)
     return scrub_non_llm_scores(episode)
@@ -473,14 +650,20 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
             flattened = {}
             for key in keys:
                 value = row.get(key)
-                flattened[key] = json.dumps(value, sort_keys=True) if isinstance(value, (dict, list)) else value
+                flattened[key] = (
+                    json.dumps(value, sort_keys=True)
+                    if isinstance(value, (dict, list))
+                    else value
+                )
             writer.writerow(flattened)
 
 
 def category_summary(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for episode in episodes:
-        grouped[(str(episode["baseline_policy"]), str(episode.get("category")))].append(episode)
+        grouped[(str(episode["baseline_policy"]), str(episode.get("category")))].append(
+            episode
+        )
     rows = []
     for (baseline, category), subset in sorted(grouped.items()):
         total = len(subset)
@@ -489,16 +672,65 @@ def category_summary(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "baseline_policy": baseline,
                 "category": category,
                 "episodes": total,
-                "completed": sum(1 for episode in subset if bool(episode.get("task_completed"))),
+                "completed": sum(
+                    1 for episode in subset if bool(episode.get("task_completed"))
+                ),
                 "crashes": sum(1 for episode in subset if bool(episode.get("crashed"))),
                 "errors": sum(1 for episode in subset if episode.get("error")),
-                "avg_ego_speed_mps": round(sum(float(episode.get("avg_ego_speed_mps", 0.0) or 0.0) for episode in subset) / max(total, 1), 4),
-                "task_completion_rate": round(sum(1 for episode in subset if bool(episode.get("task_completed"))) / max(total, 1), 4),
-                "no_collision_rate": round(sum(1 for episode in subset if bool(episode.get("success_no_collision"))) / max(total, 1), 4),
-                "driving_score_balanced_v1": round(sum(float(episode.get("driving_score_balanced_v1", 0.0) or 0.0) for episode in subset) / max(total, 1), 4),
-                "driving_task_score_v2": round(sum(float(episode.get("driving_task_score_v2", 0.0) or 0.0) for episode in subset) / max(total, 1), 4),
-                "driving_behavior_task_gap_v1": round(sum(float(episode.get("driving_behavior_task_gap_v1", 0.0) or 0.0) for episode in subset) / max(total, 1), 4),
-                "driving_score_behavior_v1": round(sum(float(episode.get("driving_score_behavior_v1", 0.0) or 0.0) for episode in subset) / max(total, 1), 4),
+                "avg_ego_speed_mps": round(
+                    sum(
+                        float(episode.get("avg_ego_speed_mps", 0.0) or 0.0)
+                        for episode in subset
+                    )
+                    / max(total, 1),
+                    4,
+                ),
+                "task_completion_rate": round(
+                    sum(1 for episode in subset if bool(episode.get("task_completed")))
+                    / max(total, 1),
+                    4,
+                ),
+                "no_collision_rate": round(
+                    sum(
+                        1
+                        for episode in subset
+                        if bool(episode.get("success_no_collision"))
+                    )
+                    / max(total, 1),
+                    4,
+                ),
+                "driving_score_balanced_v1": round(
+                    sum(
+                        float(episode.get("driving_score_balanced_v1", 0.0) or 0.0)
+                        for episode in subset
+                    )
+                    / max(total, 1),
+                    4,
+                ),
+                "driving_task_score_v2": round(
+                    sum(
+                        float(episode.get("driving_task_score_v2", 0.0) or 0.0)
+                        for episode in subset
+                    )
+                    / max(total, 1),
+                    4,
+                ),
+                "driving_behavior_task_gap_v1": round(
+                    sum(
+                        float(episode.get("driving_behavior_task_gap_v1", 0.0) or 0.0)
+                        for episode in subset
+                    )
+                    / max(total, 1),
+                    4,
+                ),
+                "driving_score_behavior_v1": round(
+                    sum(
+                        float(episode.get("driving_score_behavior_v1", 0.0) or 0.0)
+                        for episode in subset
+                    )
+                    / max(total, 1),
+                    4,
+                ),
             }
         )
     return rows
@@ -507,7 +739,9 @@ def category_summary(episodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default="config.yaml", help="Runtime YAML config.")
-    parser.add_argument("--benchmark-case-set", default="dilu_highway_reactive_stress_v1")
+    parser.add_argument(
+        "--benchmark-case-set", default="dilu_highway_reactive_stress_v1"
+    )
     parser.add_argument("--benchmark-categories", default=None)
     parser.add_argument("--baselines", default=",".join(DEFAULT_BASELINES))
     parser.add_argument(
@@ -515,13 +749,26 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Comma-separated baseline levels to run, e.g. 1,2,3. Overrides --baselines when set.",
     )
-    parser.add_argument("--list-baselines", action="store_true", help="List available baselines and exit.")
-    parser.add_argument("--limit", type=int, default=None, help="Limit cases after optional category filtering.")
+    parser.add_argument(
+        "--list-baselines",
+        action="store_true",
+        help="List available baselines and exit.",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Limit cases after optional category filtering.",
+    )
     parser.add_argument("--experiment-id", default=None)
     parser.add_argument("--output-root", default=None)
     parser.add_argument("--no-safety-shields", action="store_true")
-    parser.add_argument("--progress", action="store_true", help="Show CLI progress bars.")
-    parser.add_argument("--no-progress", action="store_true", help="Disable CLI progress bars.")
+    parser.add_argument(
+        "--progress", action="store_true", help="Show CLI progress bars."
+    )
+    parser.add_argument(
+        "--no-progress", action="store_true", help="Disable CLI progress bars."
+    )
     parser.add_argument("--log-level", default="INFO")
     return parser.parse_args()
 
@@ -557,7 +804,10 @@ def print_baseline_registry() -> None:
 
 def main() -> None:
     args = parse_args()
-    logging.basicConfig(level=getattr(logging, str(args.log_level).upper(), logging.INFO), format="%(levelname)s: %(message)s")
+    logging.basicConfig(
+        level=getattr(logging, str(args.log_level).upper(), logging.INFO),
+        format="%(levelname)s: %(message)s",
+    )
     if bool(args.list_baselines):
         print_baseline_registry()
         return
@@ -566,24 +816,35 @@ def main() -> None:
     baseline_levels = parse_baseline_levels(args.baseline_levels)
     baseline_names = resolve_baseline_names(args.baselines, levels=baseline_levels)
     config = load_runtime_config(args.config)
-    case_set = filter_cases(load_benchmark_case_set(args.benchmark_case_set), args.benchmark_categories, args.limit)
+    case_set = filter_cases(
+        load_benchmark_case_set(args.benchmark_case_set),
+        args.benchmark_categories,
+        args.limit,
+    )
     env_bundle = resolve_simulation_env_bundle(
         config,
         show_trajectories=False,
         render_agent=False,
         env_id_override=str(case_set.get("target_env_id") or "highway-fast-v0"),
-        env_config_overrides=(case_set.get("defaults") or {}).get("env_overrides") or {},
+        env_config_overrides=(case_set.get("defaults") or {}).get("env_overrides")
+        or {},
         require_discrete_meta_action=True,
     )
     env_type = str(env_bundle["env_id"])
-    validation = validate_benchmark_case_set(case_set, env_bundle["env_config_map"], env_type)
+    validation = validate_benchmark_case_set(
+        case_set, env_bundle["env_config_map"], env_type
+    )
     if not validation.get("passed"):
         raise ValueError(f"Benchmark validation failed: {validation['summary']}")
 
     experiment_id = args.experiment_id or f"non_llm_baselines_{current_timestamp()}"
-    output_root = Path(args.output_root or Path("results") / "baselines" / experiment_id)
+    output_root = Path(
+        args.output_root or Path("results") / "baselines" / experiment_id
+    )
     ensure_dir(str(output_root))
-    primary_spec = build_primary_metric_spec({**config, "scientific_min_response_strict_format_rate": 0.0})
+    primary_spec = build_primary_metric_spec(
+        {**config, "scientific_min_response_strict_format_rate": 0.0}
+    )
     fingerprint = build_benchmark_case_set_fingerprint(case_set)
     all_episodes: list[dict[str, Any]] = []
     aggregates: list[dict[str, Any]] = []
@@ -602,15 +863,31 @@ def main() -> None:
     )
     case_count = len(case_set["cases"])
     with progress_context as progress:
-        baseline_task = progress.add_task("Baselines", total=len(baseline_names)) if progress else None
-        overall_task = progress.add_task("Episodes", total=len(baseline_names) * case_count) if progress else None
+        baseline_task = (
+            progress.add_task("Baselines", total=len(baseline_names))
+            if progress
+            else None
+        )
+        overall_task = (
+            progress.add_task("Episodes", total=len(baseline_names) * case_count)
+            if progress
+            else None
+        )
         for baseline_name in baseline_names:
             policy = BaselinePolicy(baseline_name, config)
-            effective_safety_shields = bool((not args.no_safety_shields) and policy.spec.safety_shield_compatible)
+            effective_safety_shields = bool(
+                (not args.no_safety_shields) and policy.spec.safety_shield_compatible
+            )
             episodes = []
-            case_task = progress.add_task(f"Cases ({baseline_name})", total=case_count) if progress else None
+            case_task = (
+                progress.add_task(f"Cases ({baseline_name})", total=case_count)
+                if progress
+                else None
+            )
             if not progress:
-                LOGGER.info("Evaluating baseline=%s cases=%s", baseline_name, case_count)
+                LOGGER.info(
+                    "Evaluating baseline=%s cases=%s", baseline_name, case_count
+                )
             for idx, case in enumerate(case_set["cases"], start=1):
                 if not progress:
                     LOGGER.info("  case %s/%s: %s", idx, case_count, case["case_id"])
@@ -645,8 +922,12 @@ def main() -> None:
                         if policy.control_mode == EXPERT_CONTROL_MODE
                         else "behavior_reference_only"
                     ),
-                    **policy.spec.to_metadata(safety_shields_enabled=effective_safety_shields),
-                    "baseline_requested_safety_shields_enabled": not bool(args.no_safety_shields),
+                    **policy.spec.to_metadata(
+                        safety_shields_enabled=effective_safety_shields
+                    ),
+                    "baseline_requested_safety_shields_enabled": not bool(
+                        args.no_safety_shields
+                    ),
                     "benchmark_case_set": case_set["benchmark_name"],
                     "benchmark_fingerprint": fingerprint,
                     "safety_shields_enabled": effective_safety_shields,
@@ -687,7 +968,9 @@ def main() -> None:
         "aggregates": aggregates,
         "episodes": all_episodes,
     }
-    write_json_atomic(str(output_root / "non_llm_baseline_report.json"), json_safe(report))
+    write_json_atomic(
+        str(output_root / "non_llm_baseline_report.json"), json_safe(report)
+    )
     write_csv(output_root / "baseline_summary.csv", aggregates)
     write_csv(output_root / "episode_metrics.csv", all_episodes)
     write_csv(output_root / "category_summary.csv", category_summary(all_episodes))

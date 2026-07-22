@@ -15,8 +15,12 @@ from dilu.runtime.fault_injection import (
     validate_fault_injection_rows,
     write_fault_injection_audit,
 )
-from dilu.runtime.protocol_locks import write_lock_document
+from dilu.runtime.path_utils import write_json_atomic
+from dilu.runtime.protocol_locks import document_sha256, write_lock_document
 from dilu.runtime.smoke_gates import write_s0_artifacts
+from dilu.runtime.smoke_development_selection import (
+    build_smoke_development_selection,
+)
 from dilu.runtime.transport_probe import (
     ModelProbeReport,
     ProbedModel,
@@ -24,13 +28,13 @@ from dilu.runtime.transport_probe import (
 )
 from dilu.runtime.transport_probe_runner import execute_s1_transport_stage
 from tests.test_transport_probe import (
-    SHA_A,
     _protocol_constants,
     _s0_bundle,
     _s0_preflight,
     _science_lock,
 )
 from tests.test_transport_probe_runner import _DIGESTS, _report_for
+from tests.stress_v3_sealing_support import sealing_bundle_for_science_lock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -151,6 +155,36 @@ def test_s1f_cli_requires_verified_s1_and_uses_zero_execution_budget(
     assert checkpoint.read_bytes() == checkpoint_before
 
 
+def test_s1f_cli_rejects_incomplete_s1_manifest(tmp_path: Path) -> None:
+    root = tmp_path / "smoke"
+    science_path = tmp_path / "SCIENTIFIC_PROTOCOL_LOCK.json"
+    runtime_path = _prepare_mocked_s1(root, science_path)
+    (root / "S1_MANIFEST.json").unlink()
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--stage",
+            "S1F",
+            "--root",
+            str(root),
+            "--science-lock",
+            str(science_path),
+            "--runtime-lock",
+            str(runtime_path),
+            "--resume",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert not (root / "fault_injection_audit.csv").exists()
+
+
 def _prepare_mocked_s1(root: Path, science_path: Path) -> Path:
     science = _science_lock()
     write_lock_document(science_path, science)
@@ -183,14 +217,36 @@ def _prepare_mocked_s1(root: Path, science_path: Path) -> Path:
         )
         return _report_for(reservation, kwargs["request_ids"])
 
+    seal_bundle = sealing_bundle_for_science_lock(science)
+    development = seal_bundle.development_document
+    development_path = root / "stress_v3_development_cases.json"
+    public_seal_path = root / "STRESS_V3_SEAL.json"
+    science_artifact_path = root / "SCIENTIFIC_PROTOCOL_LOCK.json"
+    selection_path = root / "smoke_development_selection.json"
+    write_json_atomic(str(development_path), development)
+    write_json_atomic(str(public_seal_path), seal_bundle.public_seal)
+    write_lock_document(science_artifact_path, science)
+    write_json_atomic(
+        str(selection_path),
+        build_smoke_development_selection(
+            development,
+            public_seal=seal_bundle.public_seal,
+            science_lock=science,
+        ),
+    )
+
     execute_s1_transport_stage(
         campaign=campaign,
         science_lock=science,
         s0_preflight=_s0_preflight(),
         protocol_constants=_protocol_constants(),
-        benchmark_sha256=SHA_A,
+        benchmark_sha256=document_sha256(development),
         environment_inventory=_s0_preflight()["environment_inventory"],
         config=config,
+        development_selection_path=selection_path,
+        development_cases_path=development_path,
+        public_seal_path=public_seal_path,
+        science_lock_artifact_path=science_artifact_path,
         inspect_model=inspect_model,
         run_probes=run_probes,
     )

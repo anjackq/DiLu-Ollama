@@ -128,3 +128,101 @@
 - Completed implementation: Tasks 1-6.
 - Next implementation task: Task 7 S2-S4 behavioral execution and trace wiring.
 - Still owner-gated and not executed: real S1 transport probes, Ollama inference, Gym/simulator episodes, sealed test access, or the 3,840-episode confirmatory campaign.
+
+## 2026-07-21: Task 7
+
+### Implemented
+
+- Froze S2 as Qwen 0.6B/M1 over eight factorial cells and four explicit development counterfactual pairs (64 episodes), and S3 as four model slots over all eight cells and one explicit development pair (64 episodes).
+- Froze S3R as 128 direct replays joined with the 64 archived S3 first-snapshot responses. The gate requires 192 unique raw responses, automated syntax status, a metadata-blinded `smoke_determinism` batch, verified 192/192 final labels, and exact syntax plus semantic agreement in all 64 request groups.
+- Froze S4 as M1/M2 over endpoint conditions `c000` and `c111`, four cases, and three repeats (48 episodes). The gate recomputes 16 triplicate behavioral groups and four model/endpoint latency groups.
+- Added typed immutable snapshot, episode, latency, determinism, and repeatability evidence records. Model behavior may remain invalid, passive, or unsafe without being reclassified as infrastructure failure.
+- Added a production trace adapter that validates every decision trace against the scientific schema before joining the first eligible response, strict syntax status, executed action sequence, runtime error class, configuration/prompt/model/transport/trace fingerprints, decision latency, and backend load timing.
+- Added a separate S3R adapter that preserves the typed direct `GenerationResult`, raw response, request identity, repeat index, and automated strict syntax status for replay evidence.
+- Bound S3/S3R triplicates to the same canonical request fingerprint, model digest, generation seed, benchmark fingerprint, and code revision; equal outputs from different requests now block determinism.
+- Split S4 provenance into static endpoint bindings and ordered per-decision request fingerprints. Static system-prompt/config/model/transport/trace bindings remain constant across cases, while case-specific request sequences and simulator seeds are compared only across the three repeats of the same case.
+- Joined every episode by the exact `(campaign_id, episode_attempt_id)` owner and checked full structured schedule identity rather than trusting a matching `work_key` alone.
+- Added fail-closed checks for missing or misordered traces, transport faults, unclassified errors, fingerprint drift, incomplete annotations, syntax/semantic disagreement, action/task disagreement, latency median CV above 0.25, and campaign-median ratios above 2.0.
+- Bound every blinded annotation manifest back to the exact current response IDs and raw-response hashes before accepting labels, and checked fingerprint consistency over each complete 12-episode model/endpoint surface rather than only within individual triplicates.
+- Cold starts remain in behavioral agreement and are excluded from latency analysis only when an explicit load boundary or positive backend-reported load duration exists.
+- Added non-overwriting `generation_determinism.csv` and `runtime_repeatability.csv` writers and exposed the frozen denominators in the smoke runner dry-run output.
+- Updated the schedule placeholders so S2 and S3 case IDs explicitly preserve pair membership. The new deterministic schedule hash is `sha256:286c053181954ea10122a9d02b1190bea3ffb31f849b2a3c476a01f5ddc13395`; no campaign using the earlier placeholder schedule has been executed.
+- Added an S1-produced, non-overwriting runtime-binding bundle for all 32 model/condition cells. Every flat binding is paired with a separate authorization artifact and revalidated against the science lock, S0/S1 preflights, parent runtime protocol lock, exact model digest, condition hashes, transport contract, trace schema, benchmark fingerprint, and recorded code fingerprint before use.
+- Added a deterministic public-development selection artifact. S2 now maps four predeclared coverage roles to the lexicographically first development pair in the corresponding category; S3 reuses the complete directional pair; S4 uses the A member from each of the four selected pairs. The selector validates exactly 20 public pairs/40 public cases and never reads sealed content.
+- Added the plan-compatible `--development-cases` runner option while retaining `--benchmark-artifact` as a compatibility alias. A live S1 invocation must freeze or revalidate the development selection before the first transport probe.
+
+### Verification
+
+- Task 7 focused tests: `23 passed` across stage planning, generation determinism, and production trace adapters.
+- S1 binding and development-selection tests: `7 passed`; the wider S1/CLI focused surface is `11 passed`.
+- Related schedule, runner, trace, annotation, and fault-injection regression tests: `42 passed`, with the three pre-existing `pygame/pkg_resources` dependency warnings.
+- Full repository regression: `618 passed`, with the same three pre-existing dependency warnings.
+- Ruff, Black, and `git diff --check`: pass for the Task 7 surface.
+- Behavioral dry run: 304 planned work items, 128 direct model calls, 176 LLM simulator episodes, zero non-LLM episodes, zero sealed-test episodes, and no output directory created.
+- Fixture gates verify that one semantic disagreement blocks exactly one S3R group; adverse but repeatable model behavior does not trigger an infrastructure block; and high latency is never inferred to be a cold start without observed load evidence.
+
+### Gates
+
+- Completed implementation: Tasks 1-6; Task 7 stage contracts, evidence adapters, annotation joins, and gate computations are implemented and verified.
+- Independent code review verdict: request changes. The provenance/ownership blockers were repaired; the remaining blocker is production execution dispatch.
+- Resolved Task 7 prerequisites: S1 now produces per-model/per-condition authorized runtime bindings, and the public development-case selection has a deterministic frozen artifact.
+- Open Task 7 blocker: the production non-dry S2-S4 stage dispatcher is not yet wired. The audit found that a public Stress V3 causal case is not yet a simulator-ready `run_episode()` case: it lacks the derived `scenario_spec` and `stress_v3.predicate` runtime payload, and simulator outcome markers are not yet emitted into `stress_v3_marker_ids`. The runner therefore continues to fail explicitly instead of executing semantically incomplete cases or returning planned-only success.
+- Next implementation task: implement and validate the Stress V3 runtime-case/marker adapter, then connect the dispatcher through `load_smoke_runtime_binding()` and `build_scientific_episode_runtime()` before starting Task 8.
+- Still owner-gated and not executed: real S1-S4 transport/behavioral runs, Ollama inference, Gym/simulator episodes, sealed test access, or the 3,840-episode confirmatory campaign.
+
+### Task 7 trust-boundary hardening
+
+- Bound the deterministic development selection to the verified public Stress V3 seal, scientific protocol lock, benchmark version, and exact public development-document hash. A self-consistent replacement assembled from non-development cases is rejected even when its own content hash is recomputed.
+- Replaced the selection writer's check-then-write sequence with an exclusive create-new write, preventing concurrent overwrite of the frozen development selection.
+- Froze `stress_v3_development_cases.json`, `STRESS_V3_SEAL.json`, `SCIENTIFIC_PROTOCOL_LOCK.json`, and `smoke_development_selection.json` under the campaign root. All four artifacts and their seal/science/benchmark lineage are bound into `S1_MANIFEST.json` before downstream use.
+- Added a downstream S1 completion verifier. S1F now requires the passed S1 manifest, four probe reports, runtime lock, public benchmark inputs, full runtime-binding bundle, and byte-level hashes for every referenced artifact before producing a fault-injection audit. It independently rebuilds the selection from the public cases, seal, and scientific lock and loads all 32 binding/authorization pairs through the production verified loader.
+- Added an exact S0-to-S1 source-state comparison before campaign resume, selection publication, or any live transport call. Changes to the commit, dirty-file bytes, code fingerprint, or test fingerprint block S1.
+- Split S1 completion verification into a dedicated module so all modified production files remain below 400 lines.
+
+### Hardened verification
+
+- Trust-boundary focused tests: `21 passed`.
+- Full repository regression: `626 passed`, with the same three pre-existing `pygame/pkg_resources` dependency warnings.
+- Ruff, Black, `compileall`, and `git diff --check`: pass.
+- Behavioral dry run: 324 planned work items, 148 direct model calls, 176 LLM simulator episodes, zero non-LLM episodes, zero sealed-test episodes, and no output directory created.
+- No real Ollama inference, Gym/simulator episode, sealed access, or confirmatory evaluation was executed.
+
+## 2026-07-22: Stress V3 candidate-runtime prerequisite closed
+
+- Implemented the simulator-ready Stress V3 runtime-case compiler and
+  authoritative marker/replay adapter that previously blocked production
+  dispatch.
+- Kept policy inputs capability-separated from simulator/evaluator contracts;
+  observable and shortcut policies see only the opaque episode identity.
+- Added a distinct pre-S1 candidate-validation CLI with a 720-item frozen
+  schedule, independent authorization artifact, runtime-config/source binding,
+  resumable private storage, and automatic independent selection closeout.
+- Deferred Gym-backed imports until authorization, source, runtime, and
+  private-output gates pass. Dry runs still create no root and execute no
+  simulator episode.
+- Verified the integrated repository with `661 passed`; three existing
+  dependency deprecation warnings remain.
+- This closes the software blocker for requesting the first owner-authorized
+  non-LLM candidate invocation. It does not authorize or claim completion of a
+  live run, S2-S4 behavioral smoke, sealed access, or any paper-facing result.
+
+## 2026-07-22: Candidate execution gate hardened after independent review
+
+- Repaired the pair-level adversarial-shortcut acceptance rule that otherwise
+  made a valid 720-episode candidate selection impossible.
+- Independent replay now verifies complete frozen event payloads and derives
+  marker transitions from raw simulator state, applied events, and executed
+  actions instead of trusting supplied marker IDs.
+- Corrected the cut-in recovery event schedule and added replay speed evidence.
+- Made closeout safe to resume after complete or partial artifact writes.
+- Rebalanced category action exposure against the frozen constant-policy gate;
+  no constant action is valid for more than five of the twenty category/member
+  contracts.
+- Disabled production final sealing until a separately authorized shortcut
+  campaign supplies equivalent provenance; unbound legacy row files are no
+  longer accepted.
+- Verification: focused `68 passed`; full repository `670 passed`; Ruff,
+  Black, `compileall`, and `git diff --check` pass.
+- No real model call or simulator episode was run. The next live operation is
+  still an explicit owner-authorized candidate invocation, not S2-S4 or the
+  1,560-episode shortcut matrix.

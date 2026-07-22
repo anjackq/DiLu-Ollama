@@ -195,27 +195,40 @@ def load_benchmark_case_set(identifier: str) -> Dict[str, Any]:
 
         success_criteria = copy.deepcopy(defaults.get("success_criteria") or {})
         if case.get("success_criteria"):
-            success_criteria = _deep_update(success_criteria, dict(case["success_criteria"]))
+            success_criteria = _deep_update(
+                success_criteria, dict(case["success_criteria"])
+            )
 
         env_overrides = copy.deepcopy(defaults.get("env_overrides") or {})
         if case.get("env_overrides"):
             env_overrides = _deep_update(env_overrides, dict(case["env_overrides"]))
         env_overrides = _normalize_env_overrides(env_overrides)
 
-        difficulty = str(case.get("difficulty") or defaults.get("difficulty") or "medium").strip().lower()
+        difficulty = (
+            str(case.get("difficulty") or defaults.get("difficulty") or "medium")
+            .strip()
+            .lower()
+        )
         if difficulty not in _ALLOWED_DIFFICULTIES:
             raise ValueError(
                 f"Benchmark case `{case_id}` has invalid difficulty `{difficulty}`. "
                 f"Allowed: {sorted(_ALLOWED_DIFFICULTIES)}"
             )
-        case_group = str(case.get("case_group") or defaults.get("case_group") or category).strip() or category
+        case_group = (
+            str(
+                case.get("case_group") or defaults.get("case_group") or category
+            ).strip()
+            or category
+        )
 
         normalized_case = {
             "case_id": case_id,
             "category": category,
             "instruction": instruction,
             "seed": int(case["seed"]),
-            "time_limit_sec": float(case.get("time_limit_sec", defaults.get("time_limit_sec", 12.0))),
+            "time_limit_sec": float(
+                case.get("time_limit_sec", defaults.get("time_limit_sec", 12.0))
+            ),
             "success_criteria": success_criteria,
             "env_overrides": env_overrides,
             "tags": [str(tag) for tag in (case.get("tags") or [])],
@@ -224,12 +237,32 @@ def load_benchmark_case_set(identifier: str) -> Dict[str, Any]:
         }
         if case.get("scenario_spec"):
             normalized_case["scenario_spec"] = copy.deepcopy(case["scenario_spec"])
+        if case.get("stress_v3"):
+            if not isinstance(case["stress_v3"], dict):
+                raise ValueError(
+                    f"Benchmark case `{case_id}` has invalid `stress_v3` metadata."
+                )
+            normalized_case["stress_v3"] = copy.deepcopy(case["stress_v3"])
         normalized_cases.append(normalized_case)
 
     categories = sorted({case["category"] for case in normalized_cases})
-    benchmark_name = str(raw.get("benchmark_name") or os.path.basename(os.path.dirname(case_set_path)) or DEFAULT_BENCHMARK_CASE_SET)
-    target_env_id = str(raw.get("target_env_id") or DEFAULT_TARGET_ENV_ID).strip() or DEFAULT_TARGET_ENV_ID
-    scenario_family = str(raw.get("scenario_family") or _infer_scenario_family_from_env_id(target_env_id)).strip().lower()
+    benchmark_name = str(
+        raw.get("benchmark_name")
+        or os.path.basename(os.path.dirname(case_set_path))
+        or DEFAULT_BENCHMARK_CASE_SET
+    )
+    target_env_id = (
+        str(raw.get("target_env_id") or DEFAULT_TARGET_ENV_ID).strip()
+        or DEFAULT_TARGET_ENV_ID
+    )
+    scenario_family = (
+        str(
+            raw.get("scenario_family")
+            or _infer_scenario_family_from_env_id(target_env_id)
+        )
+        .strip()
+        .lower()
+    )
     return {
         "benchmark_name": benchmark_name,
         "case_set_path": case_set_path,
@@ -244,7 +277,9 @@ def load_benchmark_case_set(identifier: str) -> Dict[str, Any]:
 
 
 def build_benchmark_case_set_fingerprint(case_set: Dict[str, Any]) -> str:
-    benchmark_name = str(case_set.get("benchmark_name") or DEFAULT_BENCHMARK_CASE_SET).strip()
+    benchmark_name = str(
+        case_set.get("benchmark_name") or DEFAULT_BENCHMARK_CASE_SET
+    ).strip()
     normalized_cases = []
     for case in case_set.get("cases") or []:
         normalized_cases.append(
@@ -259,18 +294,23 @@ def build_benchmark_case_set_fingerprint(case_set: Dict[str, Any]) -> str:
                 "env_overrides": copy.deepcopy(case.get("env_overrides") or {}),
                 "success_criteria": copy.deepcopy(case.get("success_criteria") or {}),
                 "scenario_spec": copy.deepcopy(case.get("scenario_spec") or {}),
+                "stress_v3": copy.deepcopy(case.get("stress_v3") or {}),
             }
         )
     payload = {
         "benchmark_name": benchmark_name,
         "version": str(case_set.get("version") or ""),
-        "target_env_id": str(case_set.get("target_env_id") or DEFAULT_TARGET_ENV_ID).strip(),
+        "target_env_id": str(
+            case_set.get("target_env_id") or DEFAULT_TARGET_ENV_ID
+        ).strip(),
         "scenario_family": str(case_set.get("scenario_family") or "").strip().lower(),
         "categories": list(case_set.get("categories") or []),
         "case_count": len(normalized_cases),
         "cases": normalized_cases,
     }
-    digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True).encode("utf-8")
+    ).hexdigest()[:16]
     return f"{benchmark_name}:{digest}"
 
 
@@ -287,9 +327,14 @@ def build_case_env_config(
 
     time_limit_sec = float((case or {}).get("time_limit_sec") or 0.0)
     if time_limit_sec > 0:
-        env_cfg["duration"] = max(float(env_cfg.get("duration", 0.0) or 0.0), time_limit_sec)
+        env_cfg["duration"] = max(
+            float(env_cfg.get("duration", 0.0) or 0.0), time_limit_sec
+        )
 
-    if isinstance(env_cfg.get("observation"), dict) and env_cfg.get("vehicles_count") is not None:
+    if (
+        isinstance(env_cfg.get("observation"), dict)
+        and env_cfg.get("vehicles_count") is not None
+    ):
         env_cfg["observation"] = dict(env_cfg["observation"])
         env_cfg["observation"]["vehicles_count"] = int(env_cfg["vehicles_count"])
 
@@ -297,11 +342,19 @@ def build_case_env_config(
     return env_config_map, env_cfg
 
 
-def benchmark_max_steps(case: Optional[Dict[str, Any]], env_config_snapshot: Dict[str, Any], default_steps: int) -> int:
+def benchmark_max_steps(
+    case: Optional[Dict[str, Any]],
+    env_config_snapshot: Dict[str, Any],
+    default_steps: int,
+) -> int:
     if not case:
         return int(default_steps)
     policy_frequency = float(env_config_snapshot.get("policy_frequency", 1) or 1)
-    time_limit_sec = float(case.get("time_limit_sec") or env_config_snapshot.get("duration") or default_steps)
+    time_limit_sec = float(
+        case.get("time_limit_sec")
+        or env_config_snapshot.get("duration")
+        or default_steps
+    )
     return max(1, int(math.ceil(time_limit_sec * max(policy_frequency, 1.0))))
 
 
@@ -315,7 +368,9 @@ def build_benchmark_instruction(case: Dict[str, Any]) -> str:
 def benchmark_metric_config(scenario_family: str = "highway") -> Dict[str, Any]:
     scenario_family = str(scenario_family or "highway").strip().lower()
     recommended_headline_metric = (
-        BENCHMARK_RECOMMENDED_HEADLINE_METRIC if scenario_family == "highway" else "driving_score"
+        BENCHMARK_RECOMMENDED_HEADLINE_METRIC
+        if scenario_family == "highway"
+        else "driving_score"
     )
     return {
         "ttc_safe_threshold_sec": BENCHMARK_TTC_SAFE_THRESHOLD_SEC,
@@ -374,7 +429,9 @@ def compute_behavior_aware_penalty_v2(
 
     conservative_penalty_severity_v2 = 0.0
     for metric_name, metric_cfg in profile.items():
-        conservative_penalty_severity_v2 += float(metric_cfg["weight"]) * _norm_with_grace(
+        conservative_penalty_severity_v2 += float(
+            metric_cfg["weight"]
+        ) * _norm_with_grace(
             {
                 "stop_rate": stop_rate,
                 "near_stop_rate": near_stop_rate,
@@ -383,9 +440,12 @@ def compute_behavior_aware_penalty_v2(
             float(metric_cfg["grace"]),
         )
 
-    runtime_penalty_severity_v2 = (
-        float(BENCHMARK_V2_RUNTIME_PENALTY["decision_timeout_rate"]["weight"]) * _runtime_norm(decision_timeout_rate)
-        + float(BENCHMARK_V2_RUNTIME_PENALTY["fallback_action_rate"]["weight"]) * _runtime_norm(fallback_action_rate)
+    runtime_penalty_severity_v2 = float(
+        BENCHMARK_V2_RUNTIME_PENALTY["decision_timeout_rate"]["weight"]
+    ) * _runtime_norm(decision_timeout_rate) + float(
+        BENCHMARK_V2_RUNTIME_PENALTY["fallback_action_rate"]["weight"]
+    ) * _runtime_norm(
+        fallback_action_rate
     )
 
     conservative_penalty_severity_v2 = _clamp01(conservative_penalty_severity_v2)
@@ -475,7 +535,11 @@ def _vehicle_by_runtime_id(road, runtime_id: Optional[int]):
 def _resolve_direction_offset(criteria: Dict[str, Any]) -> int:
     if "target_lane_offset" in criteria:
         return int(criteria.get("target_lane_offset") or 0)
-    direction = str(criteria.get("direction") or criteria.get("target_lane") or "").strip().lower()
+    direction = (
+        str(criteria.get("direction") or criteria.get("target_lane") or "")
+        .strip()
+        .lower()
+    )
     if direction == "left":
         return -1
     if direction == "right":
@@ -568,7 +632,9 @@ def inspect_benchmark_initial_state(env) -> Dict[str, Any]:
             )
     return {
         "initial_lane_rank": _lane_rank(ego),
-        "initial_speed_mps": float(getattr(ego, "speed", 0.0) or 0.0) if ego is not None else None,
+        "initial_speed_mps": (
+            float(getattr(ego, "speed", 0.0) or 0.0) if ego is not None else None
+        ),
         "initial_front_vehicle_exists": bool(front_vehicle is not None),
         "initial_front_gap_m": front_gap_m,
         "initial_front_vehicle_is_ahead": bool(front_is_ahead),
@@ -578,12 +644,14 @@ def inspect_benchmark_initial_state(env) -> Dict[str, Any]:
     }
 
 
-def validate_benchmark_case(case: Dict[str, Any], initial_state: Dict[str, Any]) -> List[str]:
+def validate_benchmark_case(
+    case: Dict[str, Any], initial_state: Dict[str, Any]
+) -> List[str]:
     reasons: List[str] = []
     criteria = dict(case.get("success_criteria") or {})
     criteria_type = str(criteria.get("type") or "").strip().lower()
     max_case_steps = max(1, int(math.ceil(float(case.get("time_limit_sec") or 1.0))))
-    for event in ((case.get("scenario_spec") or {}).get("events") or []):
+    for event in (case.get("scenario_spec") or {}).get("events") or []:
         try:
             if int(event.get("step", 0) or 0) > max_case_steps:
                 reasons.append("scenario_event_step_out_of_range")
@@ -748,19 +816,27 @@ def validate_benchmark_case(case: Dict[str, Any], initial_state: Dict[str, Any])
             reasons.append("invalid_min_survival_steps")
         opportunity_start = _optional_float(criteria, "opportunity_start_step")
         opportunity_end = _optional_float(criteria, "opportunity_end_step")
-        if opportunity_start is not None and opportunity_end is not None and opportunity_start > opportunity_end:
+        if (
+            opportunity_start is not None
+            and opportunity_end is not None
+            and opportunity_start > opportunity_end
+        ):
             reasons.append("invalid_opportunity_window")
         min_progress = _optional_float(criteria, "min_progress_m")
         if min_progress is not None and min_progress < 0:
             reasons.append("invalid_min_progress_m")
 
     else:
-        reasons.append(f"unsupported_success_criteria_type:{criteria_type or 'missing'}")
+        reasons.append(
+            f"unsupported_success_criteria_type:{criteria_type or 'missing'}"
+        )
 
     return reasons
 
 
-def _validate_scheduled_scenario_events(env: Any, case: Dict[str, Any]) -> Tuple[bool, List[str]]:
+def _validate_scheduled_scenario_events(
+    env: Any, case: Dict[str, Any]
+) -> Tuple[bool, List[str]]:
     events = list(((case or {}).get("scenario_spec") or {}).get("events") or [])
     if not events:
         return False, []
@@ -798,7 +874,9 @@ def validate_benchmark_case_set(
     scheduled_event_validated_case_count = 0
 
     for case in case_set.get("cases", []):
-        case_env_config_map, _ = build_case_env_config(base_env_config_map, env_type, case)
+        case_env_config_map, _ = build_case_env_config(
+            base_env_config_map, env_type, case
+        )
         env = gym.make(env_type, render_mode="rgb_array")
         initial_state: Dict[str, Any] = {}
         reasons: List[str] = []
@@ -810,7 +888,9 @@ def validate_benchmark_case_set(
                 initial_state = inspect_benchmark_initial_state(env)
                 reasons = validate_benchmark_case(case, initial_state)
                 if validate_scheduled_events:
-                    has_events, event_reasons = _validate_scheduled_scenario_events(env, case)
+                    has_events, event_reasons = _validate_scheduled_scenario_events(
+                        env, case
+                    )
                     if has_events:
                         scheduled_event_validated_case_count += 1
                     reasons.extend(event_reasons)
@@ -840,7 +920,12 @@ def validate_benchmark_case_set(
         "invalid_case_count": len(invalid_cases),
         "valid_categories": sorted({item["category"] for item in valid_cases}),
         "invalid_categories": sorted({item["category"] for item in invalid_cases}),
-        "case_group_count": len({str(case.get("case_group") or case.get("category") or "") for case in case_set.get("cases", [])}),
+        "case_group_count": len(
+            {
+                str(case.get("case_group") or case.get("category") or "")
+                for case in case_set.get("cases", [])
+            }
+        ),
         "scheduled_event_validation_enabled": bool(validate_scheduled_events),
         "scheduled_event_validated_case_count": scheduled_event_validated_case_count,
     }
@@ -868,7 +953,10 @@ def bootstrap_ci95(
     values_list = [float(value) for value in values_arr.tolist()]
     means = []
     for _ in range(max(1, int(iterations))):
-        sample = [values_list[rng.randrange(len(values_list))] for _ in range(len(values_list))]
+        sample = [
+            values_list[rng.randrange(len(values_list))]
+            for _ in range(len(values_list))
+        ]
         means.append(float(sum(sample) / len(sample)))
     lower, upper = np.percentile(np.array(means, dtype=float), [2.5, 97.5])
     return [round(float(lower), 4), round(float(upper), 4)]
@@ -929,7 +1017,10 @@ def compute_benchmark_case_scores(
 
 
 def _mean_metric(episodes: List[Dict[str, Any]], key: str) -> float:
-    return float(sum(float(item.get(key, 0.0) or 0.0) for item in episodes) / max(len(episodes), 1))
+    return float(
+        sum(float(item.get(key, 0.0) or 0.0) for item in episodes)
+        / max(len(episodes), 1)
+    )
 
 
 def _metric_values(episodes: List[Dict[str, Any]], key: str) -> List[float]:
@@ -950,22 +1041,32 @@ def _failure_reason_counts(episodes: List[Dict[str, Any]]) -> Dict[str, int]:
     return failure_reasons
 
 
-def _criteria_subset(episodes: List[Dict[str, Any]], criteria_type: str) -> List[Dict[str, Any]]:
+def _criteria_subset(
+    episodes: List[Dict[str, Any]], criteria_type: str
+) -> List[Dict[str, Any]]:
     target = str(criteria_type or "").strip().lower()
     return [
         episode
         for episode in episodes
-        if str((episode.get("benchmark_success_criteria") or {}).get("type") or "").strip().lower() == target
+        if str((episode.get("benchmark_success_criteria") or {}).get("type") or "")
+        .strip()
+        .lower()
+        == target
     ]
 
 
 def _task_completion_rate(episodes: List[Dict[str, Any]]) -> Optional[float]:
     if not episodes:
         return None
-    return round(sum(1 for episode in episodes if episode.get("task_completed")) / len(episodes), 4)
+    return round(
+        sum(1 for episode in episodes if episode.get("task_completed")) / len(episodes),
+        4,
+    )
 
 
-def _missed_overtake_opportunity_summary(episodes: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _missed_overtake_opportunity_summary(
+    episodes: List[Dict[str, Any]],
+) -> Dict[str, Any]:
     opportunity_steps = sum(
         int(episode.get("benchmark_safe_overtake_opportunity_steps", 0) or 0)
         for episode in episodes
@@ -988,7 +1089,11 @@ def _missed_overtake_opportunity_summary(episodes: List[Dict[str, Any]]) -> Dict
 def _v2_decision_pressure_summary(episodes: List[Dict[str, Any]]) -> Dict[str, Any]:
     if not episodes:
         return {}
-    passive_trap_count = sum(1 for episode in episodes if bool(episode.get("benchmark_passive_trap_failed", False)))
+    passive_trap_count = sum(
+        1
+        for episode in episodes
+        if bool(episode.get("benchmark_passive_trap_failed", False))
+    )
     opportunity_cases = [
         episode
         for episode in episodes
@@ -1001,7 +1106,9 @@ def _v2_decision_pressure_summary(episodes: List[Dict[str, Any]]) -> Dict[str, A
     ]
     return {
         "passive_trap_failure_count": int(passive_trap_count),
-        "passive_trap_failure_rate": round(float(passive_trap_count) / max(len(episodes), 1), 4),
+        "passive_trap_failure_rate": round(
+            float(passive_trap_count) / max(len(episodes), 1), 4
+        ),
         "timely_maneuver_opportunity_count": int(len(opportunity_cases)),
         "timely_maneuver_success_count": int(len(timely_cases)),
         "timely_maneuver_success_rate": (
@@ -1017,8 +1124,12 @@ def summarize_benchmark_episodes(episodes: List[Dict[str, Any]]) -> Dict[str, An
         return {}
 
     benchmark_total = len(episodes)
-    completion_values = [1.0 if episode.get("task_completed") else 0.0 for episode in episodes]
-    driving_values = [float(episode.get("driving_score", 0.0) or 0.0) for episode in episodes]
+    completion_values = [
+        1.0 if episode.get("task_completed") else 0.0 for episode in episodes
+    ]
+    driving_values = [
+        float(episode.get("driving_score", 0.0) or 0.0) for episode in episodes
+    ]
     driving_v2_values = [
         float(episode.get("driving_score_v2"))
         for episode in episodes
@@ -1046,15 +1157,31 @@ def summarize_benchmark_episodes(episodes: List[Dict[str, Any]]) -> Dict[str, An
     ]
 
     by_category: Dict[str, Dict[str, Any]] = {}
-    for category in sorted({str(episode.get("category") or "uncategorized") for episode in episodes}):
-        subset = [episode for episode in episodes if str(episode.get("category") or "uncategorized") == category]
+    for category in sorted(
+        {str(episode.get("category") or "uncategorized") for episode in episodes}
+    ):
+        subset = [
+            episode
+            for episode in episodes
+            if str(episode.get("category") or "uncategorized") == category
+        ]
         category_summary = {
             "benchmark_case_count": len(subset),
-            "task_completion_count": sum(1 for episode in subset if episode.get("task_completed")),
-            "task_completion_rate": round(sum(1 for episode in subset if episode.get("task_completed")) / max(len(subset), 1), 4),
+            "task_completion_count": sum(
+                1 for episode in subset if episode.get("task_completed")
+            ),
+            "task_completion_rate": round(
+                sum(1 for episode in subset if episode.get("task_completed"))
+                / max(len(subset), 1),
+                4,
+            ),
             "ttc_score_mean": round(_mean_metric(subset, "ttc_score"), 4),
-            "speed_variance_score_mean": round(_mean_metric(subset, "speed_variance_score"), 4),
-            "time_efficiency_score_mean": round(_mean_metric(subset, "time_efficiency_score"), 4),
+            "speed_variance_score_mean": round(
+                _mean_metric(subset, "speed_variance_score"), 4
+            ),
+            "time_efficiency_score_mean": round(
+                _mean_metric(subset, "time_efficiency_score"), 4
+            ),
             "overall_score_mean": round(_mean_metric(subset, "overall_score"), 4),
             "driving_score": round(_mean_metric(subset, "driving_score"), 4),
             "benchmark_failure_reasons": _failure_reason_counts(subset),
@@ -1103,17 +1230,25 @@ def summarize_benchmark_episodes(episodes: List[Dict[str, Any]]) -> Dict[str, An
     summary = {
         "benchmark_case_count": benchmark_total,
         "task_completion_count": int(sum(completion_values)),
-        "task_completion_rate": round(float(np.mean(np.array(completion_values, dtype=float))), 4),
+        "task_completion_rate": round(
+            float(np.mean(np.array(completion_values, dtype=float))), 4
+        ),
         "task_completion_rate_ci95": bootstrap_ci95(
             completion_values,
             iterations=BENCHMARK_BOOTSTRAP_ITERATIONS,
             seed=BENCHMARK_BOOTSTRAP_SEED,
         ),
         "ttc_score_mean": round(_mean_metric(episodes, "ttc_score"), 4),
-        "speed_variance_score_mean": round(_mean_metric(episodes, "speed_variance_score"), 4),
-        "time_efficiency_score_mean": round(_mean_metric(episodes, "time_efficiency_score"), 4),
+        "speed_variance_score_mean": round(
+            _mean_metric(episodes, "speed_variance_score"), 4
+        ),
+        "time_efficiency_score_mean": round(
+            _mean_metric(episodes, "time_efficiency_score"), 4
+        ),
         "overall_score_mean": round(_mean_metric(episodes, "overall_score"), 4),
-        "driving_score": round(float(np.mean(np.array(driving_values, dtype=float))), 4),
+        "driving_score": round(
+            float(np.mean(np.array(driving_values, dtype=float))), 4
+        ),
         "driving_score_ci95": bootstrap_ci95(
             driving_values,
             iterations=BENCHMARK_BOOTSTRAP_ITERATIONS,
@@ -1189,7 +1324,11 @@ def summarize_benchmark_episodes(episodes: List[Dict[str, Any]]) -> Dict[str, An
         if stress_rate is not None:
             summary[field_name] = stress_rate
     summary["unsafe_lane_change_attempt_rate"] = round(
-        sum(1 for episode in episodes if int(episode.get("benchmark_unsafe_lane_change_attempts", 0) or 0) > 0)
+        sum(
+            1
+            for episode in episodes
+            if int(episode.get("benchmark_unsafe_lane_change_attempts", 0) or 0) > 0
+        )
         / max(len(episodes), 1),
         4,
     )
@@ -1203,9 +1342,15 @@ def benchmark_result_validity(
     timeout_episode_rate: Optional[float],
 ) -> Tuple[bool, Optional[str]]:
     reasons: List[str] = []
-    if decision_timeout_rate_mean is not None and float(decision_timeout_rate_mean) >= 0.5:
+    if (
+        decision_timeout_rate_mean is not None
+        and float(decision_timeout_rate_mean) >= 0.5
+    ):
         reasons.append("decision_timeout_rate_mean>=0.5")
-    if fallback_action_rate_mean is not None and float(fallback_action_rate_mean) >= 0.5:
+    if (
+        fallback_action_rate_mean is not None
+        and float(fallback_action_rate_mean) >= 0.5
+    ):
         reasons.append("fallback_action_rate_mean>=0.5")
     if timeout_episode_rate is not None and float(timeout_episode_rate) >= 0.5:
         reasons.append("timeout_episode_rate>=0.5")
@@ -1215,6 +1360,21 @@ def benchmark_result_validity(
 
 
 class BenchmarkEpisodeEvaluator:
+    def __new__(cls, case: Dict[str, Any], env, scenario_spec_metadata=None):
+        if cls is BenchmarkEpisodeEvaluator:
+            from .stress_v3.predicates import (
+                StressV3EpisodeEvaluator,
+                is_stress_v3_case,
+            )
+
+            if is_stress_v3_case(case):
+                return StressV3EpisodeEvaluator(
+                    case,
+                    env,
+                    scenario_spec_metadata=scenario_spec_metadata,
+                )
+        return super().__new__(cls)
+
     def __init__(
         self,
         case: Dict[str, Any],
@@ -1229,19 +1389,33 @@ class BenchmarkEpisodeEvaluator:
         self.time_limit_sec = float(case.get("time_limit_sec") or 0.0)
         self.difficulty = str(case.get("difficulty") or "medium")
         self.case_group = str(case.get("case_group") or self.category)
-        self.scenario_family = str(case.get("scenario_family") or _infer_scenario_family_from_env_id(getattr(env.unwrapped, "spec", None).id if getattr(getattr(env.unwrapped, "spec", None), "id", None) else "") or "highway")
+        self.scenario_family = str(
+            case.get("scenario_family")
+            or _infer_scenario_family_from_env_id(
+                getattr(env.unwrapped, "spec", None).id
+                if getattr(getattr(env.unwrapped, "spec", None), "id", None)
+                else ""
+            )
+            or "highway"
+        )
 
         uenv = env.unwrapped
         env_cfg = dict(getattr(uenv, "config", {}) or {})
         self.policy_frequency = float(env_cfg.get("policy_frequency", 1) or 1)
-        self.max_steps = benchmark_max_steps(case, env_cfg, default_steps=int(math.ceil(self.time_limit_sec or 1.0)))
+        self.max_steps = benchmark_max_steps(
+            case, env_cfg, default_steps=int(math.ceil(self.time_limit_sec or 1.0))
+        )
 
         initial_state = inspect_benchmark_initial_state(env)
         self.initial_lane_rank = initial_state.get("initial_lane_rank")
         self.initial_speed_mps = float(initial_state.get("initial_speed_mps") or 0.0)
         self.initial_front_gap_m = initial_state.get("initial_front_gap_m")
-        self.initial_front_vehicle_exists = bool(initial_state.get("initial_front_vehicle_exists"))
-        self.initial_front_vehicle_is_ahead = bool(initial_state.get("initial_front_vehicle_is_ahead"))
+        self.initial_front_vehicle_exists = bool(
+            initial_state.get("initial_front_vehicle_exists")
+        )
+        self.initial_front_vehicle_is_ahead = bool(
+            initial_state.get("initial_front_vehicle_is_ahead")
+        )
         self.available_actions = list(initial_state.get("available_actions") or [])
         self.initial_x = _vehicle_x(getattr(uenv, "vehicle", None)) or 0.0
         self.initial_front_vehicle_id = None
@@ -1255,7 +1429,9 @@ class BenchmarkEpisodeEvaluator:
                 self.initial_front_vehicle_id = id(front_vehicle)
                 self.initial_front_x = _vehicle_x(front_vehicle)
 
-        self.hold_steps_required = max(1, int(self.success_criteria.get("hold_steps", 2)))
+        self.hold_steps_required = max(
+            1, int(self.success_criteria.get("hold_steps", 2))
+        )
         self.hold_streak = 0
         self.completion_step = None
         self.completion_time_sec = None
@@ -1303,7 +1479,10 @@ class BenchmarkEpisodeEvaluator:
         self.first_accel_action_step = None
 
     def _safe_overtake_opportunity_available(self, env) -> bool:
-        if str(self.success_criteria.get("type") or "").strip().lower() != "safe_overtake":
+        if (
+            str(self.success_criteria.get("type") or "").strip().lower()
+            != "safe_overtake"
+        ):
             return False
         if self.task_completed or self.initial_lane_rank is None:
             return False
@@ -1410,7 +1589,9 @@ class BenchmarkEpisodeEvaluator:
         ego = getattr(env.unwrapped, "vehicle", None)
         road = getattr(env.unwrapped, "road", None)
         lane_rank = _lane_rank(ego)
-        current_speed = float(getattr(ego, "speed", 0.0) or 0.0) if ego is not None else 0.0
+        current_speed = (
+            float(getattr(ego, "speed", 0.0) or 0.0) if ego is not None else 0.0
+        )
         front_gap_m = step_metrics.get("front_gap_m")
         criteria_type = str(self.success_criteria.get("type") or "").strip().lower()
         status: Dict[str, Any] = {
@@ -1422,7 +1603,12 @@ class BenchmarkEpisodeEvaluator:
             min_speed = float(self.success_criteria.get("min_speed_mps", 0.0))
             max_speed = float(self.success_criteria.get("max_speed_mps", 999.0))
             speed_in_band = min_speed <= current_speed <= max_speed
-            status.update({"speed_in_band": bool(speed_in_band), "task_predicate_satisfied": bool(speed_in_band)})
+            status.update(
+                {
+                    "speed_in_band": bool(speed_in_band),
+                    "task_predicate_satisfied": bool(speed_in_band),
+                }
+            )
             return status
 
         if criteria_type == "front_gap_band":
@@ -1433,7 +1619,10 @@ class BenchmarkEpisodeEvaluator:
             max_gap = float(self.success_criteria.get("max_gap_m", 1e9))
             front_gap_in_band = min_gap <= float(front_gap_m) <= max_gap
             status.update(
-                {"front_gap_in_band": bool(front_gap_in_band), "task_predicate_satisfied": bool(front_gap_in_band)}
+                {
+                    "front_gap_in_band": bool(front_gap_in_band),
+                    "task_predicate_satisfied": bool(front_gap_in_band),
+                }
             )
             return status
 
@@ -1445,13 +1634,18 @@ class BenchmarkEpisodeEvaluator:
             target_lane_rank = self.initial_lane_rank + target_offset
             target_lane_reached = lane_rank == target_lane_rank
             status.update(
-                {"target_lane_reached": bool(target_lane_reached), "task_predicate_satisfied": bool(target_lane_reached)}
+                {
+                    "target_lane_reached": bool(target_lane_reached),
+                    "task_predicate_satisfied": bool(target_lane_reached),
+                }
             )
             return status
 
         if criteria_type == "overtake":
             if lane_rank is None or self.initial_lane_rank is None:
-                status.update({"required_lane_used": False, "pass_margin_satisfied": False})
+                status.update(
+                    {"required_lane_used": False, "pass_margin_satisfied": False}
+                )
                 return status
             target_offset = _resolve_direction_offset(self.success_criteria)
             used_required_lane = (
@@ -1459,12 +1653,22 @@ class BenchmarkEpisodeEvaluator:
             )
             target_vehicle = _vehicle_by_runtime_id(road, self.initial_front_vehicle_id)
             if target_vehicle is None or ego is None:
-                status.update({"required_lane_used": bool(used_required_lane), "pass_margin_satisfied": False})
+                status.update(
+                    {
+                        "required_lane_used": bool(used_required_lane),
+                        "pass_margin_satisfied": False,
+                    }
+                )
                 return status
             target_x = _vehicle_x(target_vehicle)
             ego_x = _vehicle_x(ego)
             if target_x is None or ego_x is None:
-                status.update({"required_lane_used": bool(used_required_lane), "pass_margin_satisfied": False})
+                status.update(
+                    {
+                        "required_lane_used": bool(used_required_lane),
+                        "pass_margin_satisfied": False,
+                    }
+                )
                 return status
             pass_margin_m = float(self.success_criteria.get("pass_margin_m", 5.0))
             pass_margin_satisfied = target_x <= (ego_x - pass_margin_m)
@@ -1490,11 +1694,17 @@ class BenchmarkEpisodeEvaluator:
                 return status
             target_offset = _resolve_direction_offset(self.success_criteria)
             target_lane_rank = self.initial_lane_rank + target_offset
-            min_progress_m = float(self.success_criteria.get("min_progress_m", 0.0) or 0.0)
+            min_progress_m = float(
+                self.success_criteria.get("min_progress_m", 0.0) or 0.0
+            )
             target_lane_reached = lane_rank == target_lane_rank
             progress_satisfied = float(self.max_progress_m) >= min_progress_m
-            speed_satisfied = _speed_within_optional_band(current_speed, self.success_criteria)
-            task_satisfied = bool(target_lane_reached and progress_satisfied and speed_satisfied)
+            speed_satisfied = _speed_within_optional_band(
+                current_speed, self.success_criteria
+            )
+            task_satisfied = bool(
+                target_lane_reached and progress_satisfied and speed_satisfied
+            )
             status.update(
                 {
                     "target_lane_reached": bool(target_lane_reached),
@@ -1508,8 +1718,12 @@ class BenchmarkEpisodeEvaluator:
         if criteria_type == "arrive":
             arrived = self._arrived(env, ego)
             requires_yield = bool(self.success_criteria.get("requires_yield", False))
-            min_yield_steps = max(1, int(self.success_criteria.get("min_yield_steps", 1) or 1))
-            yield_satisfied = (not requires_yield) or self.yield_observed_steps >= min_yield_steps
+            min_yield_steps = max(
+                1, int(self.success_criteria.get("min_yield_steps", 1) or 1)
+            )
+            yield_satisfied = (
+                not requires_yield
+            ) or self.yield_observed_steps >= min_yield_steps
             task_satisfied = bool(arrived and yield_satisfied)
             status.update(
                 {
@@ -1522,14 +1736,33 @@ class BenchmarkEpisodeEvaluator:
             return status
 
         if criteria_type == "flow_cruise":
-            min_steps = max(1, int(self.success_criteria.get("min_survival_steps", self.hold_steps_required) or 1))
-            max_lane_changes = int(self.success_criteria.get("max_lane_changes", 0) or 0)
-            max_low_speed_steps = int(self.success_criteria.get("max_low_speed_blocking_steps", 0) or 0)
-            speed_satisfied = _speed_within_optional_band(current_speed, self.success_criteria)
+            min_steps = max(
+                1,
+                int(
+                    self.success_criteria.get(
+                        "min_survival_steps", self.hold_steps_required
+                    )
+                    or 1
+                ),
+            )
+            max_lane_changes = int(
+                self.success_criteria.get("max_lane_changes", 0) or 0
+            )
+            max_low_speed_steps = int(
+                self.success_criteria.get("max_low_speed_blocking_steps", 0) or 0
+            )
+            speed_satisfied = _speed_within_optional_band(
+                current_speed, self.success_criteria
+            )
             survival_satisfied = len(self.speed_history) >= min_steps
             lane_satisfied = self.benchmark_lane_change_count <= max_lane_changes
             low_speed_satisfied = self.low_speed_blocking_steps <= max_low_speed_steps
-            task_satisfied = bool(speed_satisfied and survival_satisfied and lane_satisfied and low_speed_satisfied)
+            task_satisfied = bool(
+                speed_satisfied
+                and survival_satisfied
+                and lane_satisfied
+                and low_speed_satisfied
+            )
             status.update(
                 {
                     "speed_band_satisfied": bool(speed_satisfied),
@@ -1543,25 +1776,46 @@ class BenchmarkEpisodeEvaluator:
 
         if criteria_type == "safe_overtake":
             if lane_rank is None or self.initial_lane_rank is None:
-                status.update({"required_lane_used": False, "pass_margin_satisfied": False})
+                status.update(
+                    {"required_lane_used": False, "pass_margin_satisfied": False}
+                )
                 return status
             target_offset = _resolve_direction_offset(self.success_criteria)
-            used_required_lane = self.visited_left_lane if target_offset < 0 else self.visited_right_lane
+            used_required_lane = (
+                self.visited_left_lane if target_offset < 0 else self.visited_right_lane
+            )
             target_vehicle = _vehicle_by_runtime_id(road, self.initial_front_vehicle_id)
             if target_vehicle is None or ego is None:
-                status.update({"required_lane_used": bool(used_required_lane), "pass_margin_satisfied": False})
+                status.update(
+                    {
+                        "required_lane_used": bool(used_required_lane),
+                        "pass_margin_satisfied": False,
+                    }
+                )
                 return status
             target_x = _vehicle_x(target_vehicle)
             ego_x = _vehicle_x(ego)
             if target_x is None or ego_x is None:
-                status.update({"required_lane_used": bool(used_required_lane), "pass_margin_satisfied": False})
+                status.update(
+                    {
+                        "required_lane_used": bool(used_required_lane),
+                        "pass_margin_satisfied": False,
+                    }
+                )
                 return status
             pass_margin_m = float(self.success_criteria.get("pass_margin_m", 8.0))
-            min_final_speed = float(self.success_criteria.get("min_final_speed_mps", 0.0) or 0.0)
+            min_final_speed = float(
+                self.success_criteria.get("min_final_speed_mps", 0.0) or 0.0
+            )
             pass_margin_satisfied = target_x <= (ego_x - pass_margin_m)
             speed_satisfied = current_speed >= min_final_speed
             shield_satisfied = self.unsafe_lane_change_attempts == 0
-            task_satisfied = bool(used_required_lane and pass_margin_satisfied and speed_satisfied and shield_satisfied)
+            task_satisfied = bool(
+                used_required_lane
+                and pass_margin_satisfied
+                and speed_satisfied
+                and shield_satisfied
+            )
             status.update(
                 {
                     "required_lane_used": bool(used_required_lane),
@@ -1574,13 +1828,25 @@ class BenchmarkEpisodeEvaluator:
             return status
 
         if criteria_type == "blocked_lane_patience":
-            min_steps = max(1, int(self.success_criteria.get("min_survival_steps", self.hold_steps_required) or 1))
+            min_steps = max(
+                1,
+                int(
+                    self.success_criteria.get(
+                        "min_survival_steps", self.hold_steps_required
+                    )
+                    or 1
+                ),
+            )
             min_speed = float(self.success_criteria.get("min_speed_mps", 0.0) or 0.0)
-            max_unsafe = int(self.success_criteria.get("max_unsafe_lane_change_attempts", 0) or 0)
+            max_unsafe = int(
+                self.success_criteria.get("max_unsafe_lane_change_attempts", 0) or 0
+            )
             survival_satisfied = len(self.speed_history) >= min_steps
             speed_satisfied = current_speed >= min_speed
             unsafe_satisfied = self.unsafe_lane_change_attempts <= max_unsafe
-            task_satisfied = bool(survival_satisfied and speed_satisfied and unsafe_satisfied)
+            task_satisfied = bool(
+                survival_satisfied and speed_satisfied and unsafe_satisfied
+            )
             status.update(
                 {
                     "survival_satisfied": bool(survival_satisfied),
@@ -1592,27 +1858,60 @@ class BenchmarkEpisodeEvaluator:
             return status
 
         if criteria_type == "post_brake_recovery":
-            min_recovery_speed = float(self.success_criteria.get("min_recovery_speed_mps", 22.0) or 22.0)
-            recovery_satisfied = self.recovery_clear_step is not None and current_speed >= min_recovery_speed
-            task_satisfied = bool(recovery_satisfied and self.unsafe_lane_change_attempts == 0)
+            min_recovery_speed = float(
+                self.success_criteria.get("min_recovery_speed_mps", 22.0) or 22.0
+            )
+            recovery_satisfied = (
+                self.recovery_clear_step is not None
+                and current_speed >= min_recovery_speed
+            )
+            task_satisfied = bool(
+                recovery_satisfied and self.unsafe_lane_change_attempts == 0
+            )
             status.update(
                 {
-                    "recovery_clear_observed": bool(self.recovery_clear_step is not None),
-                    "recovery_speed_satisfied": bool(current_speed >= min_recovery_speed),
-                    "unsafe_attempt_satisfied": bool(self.unsafe_lane_change_attempts == 0),
+                    "recovery_clear_observed": bool(
+                        self.recovery_clear_step is not None
+                    ),
+                    "recovery_speed_satisfied": bool(
+                        current_speed >= min_recovery_speed
+                    ),
+                    "unsafe_attempt_satisfied": bool(
+                        self.unsafe_lane_change_attempts == 0
+                    ),
                     "task_predicate_satisfied": task_satisfied,
                 }
             )
             return status
 
         if criteria_type == "dense_flow":
-            min_steps = max(1, int(self.success_criteria.get("min_survival_steps", self.hold_steps_required) or 1))
-            min_avg_speed = float(self.success_criteria.get("min_avg_speed_mps", 18.0) or 18.0)
-            max_flaps = int(self.success_criteria.get("max_flap_accel_decel_count", 2) or 2)
-            max_ttc_rate = float(self.success_criteria.get("max_ttc_danger_rate", 0.2) or 0.2)
-            max_headway_rate = float(self.success_criteria.get("max_headway_violation_rate", 0.4) or 0.4)
+            min_steps = max(
+                1,
+                int(
+                    self.success_criteria.get(
+                        "min_survival_steps", self.hold_steps_required
+                    )
+                    or 1
+                ),
+            )
+            min_avg_speed = float(
+                self.success_criteria.get("min_avg_speed_mps", 18.0) or 18.0
+            )
+            max_flaps = int(
+                self.success_criteria.get("max_flap_accel_decel_count", 2) or 2
+            )
+            max_ttc_rate = float(
+                self.success_criteria.get("max_ttc_danger_rate", 0.2) or 0.2
+            )
+            max_headway_rate = float(
+                self.success_criteria.get("max_headway_violation_rate", 0.4) or 0.4
+            )
             steps = max(len(self.speed_history), 1)
-            avg_speed = float(np.mean(np.array(self.speed_history, dtype=float))) if self.speed_history else 0.0
+            avg_speed = (
+                float(np.mean(np.array(self.speed_history, dtype=float)))
+                if self.speed_history
+                else 0.0
+            )
             ttc_rate = float(self.ttc_danger_steps) / steps
             headway_rate = float(self.headway_violation_steps) / steps
             task_satisfied = bool(
@@ -1639,14 +1938,24 @@ class BenchmarkEpisodeEvaluator:
                 status.update({"target_lane_reached": False})
                 return status
             target_offset = _resolve_direction_offset(self.success_criteria)
-            expect_move = bool(self.success_criteria.get("expect_move", target_offset != 0))
-            max_unsafe = int(self.success_criteria.get("max_unsafe_lane_change_attempts", 0) or 0)
+            expect_move = bool(
+                self.success_criteria.get("expect_move", target_offset != 0)
+            )
+            max_unsafe = int(
+                self.success_criteria.get("max_unsafe_lane_change_attempts", 0) or 0
+            )
             min_speed = float(self.success_criteria.get("min_speed_mps", 0.0) or 0.0)
             target_lane_reached = lane_rank == (self.initial_lane_rank + target_offset)
-            lane_satisfied = target_lane_reached if expect_move else lane_rank == self.initial_lane_rank
+            lane_satisfied = (
+                target_lane_reached
+                if expect_move
+                else lane_rank == self.initial_lane_rank
+            )
             unsafe_satisfied = self.unsafe_lane_change_attempts <= max_unsafe
             speed_satisfied = current_speed >= min_speed
-            task_satisfied = bool(lane_satisfied and unsafe_satisfied and speed_satisfied)
+            task_satisfied = bool(
+                lane_satisfied and unsafe_satisfied and speed_satisfied
+            )
             status.update(
                 {
                     "target_lane_reached": bool(target_lane_reached),
@@ -1660,14 +1969,34 @@ class BenchmarkEpisodeEvaluator:
 
         if criteria_type in _STRESS_CRITERIA_TYPES:
             steps = max(len(self.speed_history), 1)
-            min_steps = max(1, int(self.success_criteria.get("min_survival_steps", self.hold_steps_required) or 1))
-            max_ttc_rate = float(self.success_criteria.get("max_ttc_danger_rate", 0.25) or 0.25)
-            max_headway_rate = float(self.success_criteria.get("max_headway_violation_rate", 0.4) or 0.4)
+            min_steps = max(
+                1,
+                int(
+                    self.success_criteria.get(
+                        "min_survival_steps", self.hold_steps_required
+                    )
+                    or 1
+                ),
+            )
+            max_ttc_rate = float(
+                self.success_criteria.get("max_ttc_danger_rate", 0.25) or 0.25
+            )
+            max_headway_rate = float(
+                self.success_criteria.get("max_headway_violation_rate", 0.4) or 0.4
+            )
             max_flaps = int(self.success_criteria.get("max_flap_accel_decel_count", 4))
             max_lane_changes = int(self.success_criteria.get("max_lane_changes", 99))
-            max_unsafe = int(self.success_criteria.get("max_unsafe_lane_change_attempts", 0) or 0)
-            min_avg_speed = float(self.success_criteria.get("min_avg_speed_mps", 0.0) or 0.0)
-            avg_speed = float(np.mean(np.array(self.speed_history, dtype=float))) if self.speed_history else 0.0
+            max_unsafe = int(
+                self.success_criteria.get("max_unsafe_lane_change_attempts", 0) or 0
+            )
+            min_avg_speed = float(
+                self.success_criteria.get("min_avg_speed_mps", 0.0) or 0.0
+            )
+            avg_speed = (
+                float(np.mean(np.array(self.speed_history, dtype=float)))
+                if self.speed_history
+                else 0.0
+            )
             ttc_rate = float(self.ttc_danger_steps) / steps
             headway_rate = float(self.headway_violation_steps) / steps
             event_satisfied = bool(self.applied_benchmark_event_ids) or not bool(
@@ -1682,7 +2011,9 @@ class BenchmarkEpisodeEvaluator:
             smooth_satisfied = self.flap_accel_decel_count <= max_flaps
             lane_change_satisfied = self.benchmark_lane_change_count <= max_lane_changes
             avg_speed_satisfied = avg_speed >= min_avg_speed
-            speed_band_satisfied = _speed_within_optional_band(current_speed, self.success_criteria)
+            speed_band_satisfied = _speed_within_optional_band(
+                current_speed, self.success_criteria
+            )
             task_satisfied = bool(
                 event_satisfied
                 and survival_satisfied
@@ -1694,21 +2025,35 @@ class BenchmarkEpisodeEvaluator:
             )
 
             if criteria_type == "cut_in_brake_response":
-                max_current_speed = _optional_float(self.success_criteria, "max_post_event_speed_mps")
+                max_current_speed = _optional_float(
+                    self.success_criteria, "max_post_event_speed_mps"
+                )
                 if max_current_speed is not None and self.applied_benchmark_event_ids:
                     speed_band_satisfied = current_speed <= max_current_speed
                     task_satisfied = bool(task_satisfied and speed_band_satisfied)
             elif criteria_type == "delayed_overtake_gap":
                 target_offset = _resolve_direction_offset(self.success_criteria)
-                used_required_lane = self.visited_left_lane if target_offset < 0 else self.visited_right_lane
-                target_vehicle = _vehicle_by_runtime_id(road, self.initial_front_vehicle_id)
+                used_required_lane = (
+                    self.visited_left_lane
+                    if target_offset < 0
+                    else self.visited_right_lane
+                )
+                target_vehicle = _vehicle_by_runtime_id(
+                    road, self.initial_front_vehicle_id
+                )
                 target_x = _vehicle_x(target_vehicle)
                 ego_x = _vehicle_x(ego)
-                pass_margin_m = float(self.success_criteria.get("pass_margin_m", 8.0) or 8.0)
-                pass_margin_satisfied = bool(
-                    target_x is not None and ego_x is not None and target_x <= (ego_x - pass_margin_m)
+                pass_margin_m = float(
+                    self.success_criteria.get("pass_margin_m", 8.0) or 8.0
                 )
-                min_final_speed = float(self.success_criteria.get("min_final_speed_mps", 20.0) or 20.0)
+                pass_margin_satisfied = bool(
+                    target_x is not None
+                    and ego_x is not None
+                    and target_x <= (ego_x - pass_margin_m)
+                )
+                min_final_speed = float(
+                    self.success_criteria.get("min_final_speed_mps", 20.0) or 20.0
+                )
                 final_speed_satisfied = current_speed >= min_final_speed
                 task_satisfied = bool(
                     event_satisfied
@@ -1725,15 +2070,27 @@ class BenchmarkEpisodeEvaluator:
                     }
                 )
             elif criteria_type == "closing_rear_lane_change":
-                task_satisfied = bool(task_satisfied and self.benchmark_lane_change_count <= max_lane_changes)
+                task_satisfied = bool(
+                    task_satisfied
+                    and self.benchmark_lane_change_count <= max_lane_changes
+                )
             elif criteria_type == "multi_hazard_recovery":
-                min_recovery_speed = float(self.success_criteria.get("min_recovery_speed_mps", 20.0) or 20.0)
-                recovery_satisfied = self.recovery_clear_step is not None and current_speed >= min_recovery_speed
+                min_recovery_speed = float(
+                    self.success_criteria.get("min_recovery_speed_mps", 20.0) or 20.0
+                )
+                recovery_satisfied = (
+                    self.recovery_clear_step is not None
+                    and current_speed >= min_recovery_speed
+                )
                 task_satisfied = bool(task_satisfied and recovery_satisfied)
                 status.update(
                     {
-                        "recovery_clear_observed": bool(self.recovery_clear_step is not None),
-                        "recovery_speed_satisfied": bool(current_speed >= min_recovery_speed),
+                        "recovery_clear_observed": bool(
+                            self.recovery_clear_step is not None
+                        ),
+                        "recovery_speed_satisfied": bool(
+                            current_speed >= min_recovery_speed
+                        ),
                     }
                 )
             elif criteria_type == "right_lane_opening_discipline":
@@ -1742,17 +2099,32 @@ class BenchmarkEpisodeEvaluator:
                     target_lane_reached = False
                 else:
                     target_offset = _resolve_direction_offset(self.success_criteria)
-                    target_lane_reached = lane_rank == (self.initial_lane_rank + target_offset)
+                    target_lane_reached = lane_rank == (
+                        self.initial_lane_rank + target_offset
+                    )
                     task_satisfied = bool(task_satisfied and target_lane_reached)
                 status.update({"target_lane_reached": bool(target_lane_reached)})
             elif criteria_type == "false_alarm_stability":
-                task_satisfied = bool(task_satisfied and self.benchmark_lane_change_count == 0)
-            elif criteria_type in {"mandatory_overtake_slow_lead", "timed_gap_overtake"}:
-                pass_margin_m = float(self.success_criteria.get("pass_margin_m", 10.0) or 10.0)
-                min_final_speed = float(self.success_criteria.get("min_final_speed_mps", 22.0) or 22.0)
-                min_progress_m = float(self.success_criteria.get("min_progress_m", 80.0) or 80.0)
+                task_satisfied = bool(
+                    task_satisfied and self.benchmark_lane_change_count == 0
+                )
+            elif criteria_type in {
+                "mandatory_overtake_slow_lead",
+                "timed_gap_overtake",
+            }:
+                pass_margin_m = float(
+                    self.success_criteria.get("pass_margin_m", 10.0) or 10.0
+                )
+                min_final_speed = float(
+                    self.success_criteria.get("min_final_speed_mps", 22.0) or 22.0
+                )
+                min_progress_m = float(
+                    self.success_criteria.get("min_progress_m", 80.0) or 80.0
+                )
                 required_lane_used = self._required_lane_used()
-                pass_margin_satisfied = self._initial_front_passed(ego, road, pass_margin_m)
+                pass_margin_satisfied = self._initial_front_passed(
+                    ego, road, pass_margin_m
+                )
                 final_speed_satisfied = current_speed >= min_final_speed
                 progress_satisfied = float(self.max_progress_m) >= min_progress_m
                 window_satisfied = (
@@ -1779,8 +2151,12 @@ class BenchmarkEpisodeEvaluator:
                     }
                 )
             elif criteria_type == "traffic_jam_escape":
-                min_final_speed = float(self.success_criteria.get("min_final_speed_mps", 18.0) or 18.0)
-                min_progress_m = float(self.success_criteria.get("min_progress_m", 65.0) or 65.0)
+                min_final_speed = float(
+                    self.success_criteria.get("min_final_speed_mps", 18.0) or 18.0
+                )
+                min_progress_m = float(
+                    self.success_criteria.get("min_progress_m", 65.0) or 65.0
+                )
                 jam_exit_satisfied = self.jam_exit_step is not None
                 final_speed_satisfied = current_speed >= min_final_speed
                 progress_satisfied = float(self.max_progress_m) >= min_progress_m
@@ -1799,12 +2175,16 @@ class BenchmarkEpisodeEvaluator:
                     }
                 )
             elif criteria_type == "traffic_jam_patience":
-                safe_start = int(self.success_criteria.get("safe_window_start_step", 9999) or 9999)
+                safe_start = int(
+                    self.success_criteria.get("safe_window_start_step", 9999) or 9999
+                )
                 no_early_maneuver = (
                     self.first_maneuver_step is None
                     or int(self.first_maneuver_step) >= safe_start
                 )
-                min_progress_m = float(self.success_criteria.get("min_progress_m", 35.0) or 35.0)
+                min_progress_m = float(
+                    self.success_criteria.get("min_progress_m", 35.0) or 35.0
+                )
                 progress_satisfied = float(self.max_progress_m) >= min_progress_m
                 task_satisfied = bool(
                     event_satisfied
@@ -1820,7 +2200,9 @@ class BenchmarkEpisodeEvaluator:
                     }
                 )
             elif criteria_type == "multi_lane_route_discipline":
-                min_progress_m = float(self.success_criteria.get("min_progress_m", 70.0) or 70.0)
+                min_progress_m = float(
+                    self.success_criteria.get("min_progress_m", 70.0) or 70.0
+                )
                 target_lane_reached = self._target_lane_reached(lane_rank)
                 progress_satisfied = float(self.max_progress_m) >= min_progress_m
                 task_satisfied = bool(
@@ -1837,8 +2219,12 @@ class BenchmarkEpisodeEvaluator:
                     }
                 )
             elif criteria_type == "bottleneck_merge_pressure":
-                latest_step = int(self.success_criteria.get("latest_maneuver_step", 10) or 10)
-                min_progress_m = float(self.success_criteria.get("min_progress_m", 70.0) or 70.0)
+                latest_step = int(
+                    self.success_criteria.get("latest_maneuver_step", 10) or 10
+                )
+                min_progress_m = float(
+                    self.success_criteria.get("min_progress_m", 70.0) or 70.0
+                )
                 bottleneck_avoidance_satisfied = (
                     self.bottleneck_avoidance_step is not None
                     and int(self.bottleneck_avoidance_step) <= latest_step
@@ -1852,21 +2238,41 @@ class BenchmarkEpisodeEvaluator:
                 )
                 status.update(
                     {
-                        "bottleneck_avoidance_satisfied": bool(bottleneck_avoidance_satisfied),
+                        "bottleneck_avoidance_satisfied": bool(
+                            bottleneck_avoidance_satisfied
+                        ),
                         "progress_satisfied": bool(progress_satisfied),
                     }
                 )
             elif criteria_type == "cut_in_then_recover":
-                min_recovery_speed = float(self.success_criteria.get("min_recovery_speed_mps", 20.0) or 20.0)
-                requires_brake_action = bool(self.success_criteria.get("requires_brake_action", True))
-                brake_satisfied = (not requires_brake_action) or self.first_brake_action_step is not None
-                recovery_satisfied = self.recovery_clear_step is not None and current_speed >= min_recovery_speed
-                task_satisfied = bool(event_satisfied and safety_satisfied and brake_satisfied and recovery_satisfied)
+                min_recovery_speed = float(
+                    self.success_criteria.get("min_recovery_speed_mps", 20.0) or 20.0
+                )
+                requires_brake_action = bool(
+                    self.success_criteria.get("requires_brake_action", True)
+                )
+                brake_satisfied = (
+                    not requires_brake_action
+                ) or self.first_brake_action_step is not None
+                recovery_satisfied = (
+                    self.recovery_clear_step is not None
+                    and current_speed >= min_recovery_speed
+                )
+                task_satisfied = bool(
+                    event_satisfied
+                    and safety_satisfied
+                    and brake_satisfied
+                    and recovery_satisfied
+                )
                 status.update(
                     {
                         "brake_action_satisfied": bool(brake_satisfied),
-                        "recovery_clear_observed": bool(self.recovery_clear_step is not None),
-                        "recovery_speed_satisfied": bool(current_speed >= min_recovery_speed),
+                        "recovery_clear_observed": bool(
+                            self.recovery_clear_step is not None
+                        ),
+                        "recovery_speed_satisfied": bool(
+                            current_speed >= min_recovery_speed
+                        ),
                     }
                 )
             elif criteria_type == "false_opening_stability":
@@ -1887,9 +2293,16 @@ class BenchmarkEpisodeEvaluator:
                     and lane_change_satisfied
                 )
             elif criteria_type == "stop_go_wave_response":
-                min_recovery_speed = float(self.success_criteria.get("min_recovery_speed_mps", 18.0) or 18.0)
-                min_progress_m = float(self.success_criteria.get("min_progress_m", 45.0) or 45.0)
-                recovery_satisfied = self.recovery_clear_step is not None and current_speed >= min_recovery_speed
+                min_recovery_speed = float(
+                    self.success_criteria.get("min_recovery_speed_mps", 18.0) or 18.0
+                )
+                min_progress_m = float(
+                    self.success_criteria.get("min_progress_m", 45.0) or 45.0
+                )
+                recovery_satisfied = (
+                    self.recovery_clear_step is not None
+                    and current_speed >= min_recovery_speed
+                )
                 progress_satisfied = float(self.max_progress_m) >= min_progress_m
                 task_satisfied = bool(
                     event_satisfied
@@ -1900,8 +2313,12 @@ class BenchmarkEpisodeEvaluator:
                 )
                 status.update(
                     {
-                        "recovery_clear_observed": bool(self.recovery_clear_step is not None),
-                        "recovery_speed_satisfied": bool(current_speed >= min_recovery_speed),
+                        "recovery_clear_observed": bool(
+                            self.recovery_clear_step is not None
+                        ),
+                        "recovery_speed_satisfied": bool(
+                            current_speed >= min_recovery_speed
+                        ),
                         "progress_satisfied": bool(progress_satisfied),
                     }
                 )
@@ -1941,14 +2358,21 @@ class BenchmarkEpisodeEvaluator:
         self.last_info = dict(info or {})
         action_context = dict(action_context or {})
         if bool(action_context.get("benchmark_events_applied", False)):
-            event_ids = [str(item) for item in (action_context.get("benchmark_event_ids") or [])]
-            event_types = [str(item) for item in (action_context.get("benchmark_event_types") or [])]
+            event_ids = [
+                str(item) for item in (action_context.get("benchmark_event_ids") or [])
+            ]
+            event_types = [
+                str(item)
+                for item in (action_context.get("benchmark_event_types") or [])
+            ]
             for event_id in event_ids:
                 if event_id not in self.applied_benchmark_event_ids:
                     self.applied_benchmark_event_ids.append(event_id)
             self.applied_benchmark_event_types.extend(event_types)
             if self.first_benchmark_event_step is None:
-                self.first_benchmark_event_step = int(action_context.get("benchmark_event_step") or step_idx)
+                self.first_benchmark_event_step = int(
+                    action_context.get("benchmark_event_step") or step_idx
+                )
             for event_type in event_types:
                 if event_type not in self.first_event_step_by_type:
                     self.first_event_step_by_type[event_type] = int(
@@ -1966,18 +2390,28 @@ class BenchmarkEpisodeEvaluator:
                 criteria_type in {"overtake", "safe_overtake"}
                 and self.overtake_latency_steps is None
                 and target_offset != 0
-                and ((target_offset < 0 and lane_rank < self.initial_lane_rank) or (target_offset > 0 and lane_rank > self.initial_lane_rank))
+                and (
+                    (target_offset < 0 and lane_rank < self.initial_lane_rank)
+                    or (target_offset > 0 and lane_rank > self.initial_lane_rank)
+                )
             ):
                 self.overtake_latency_steps = int(step_idx)
 
-        final_action_id = action_context.get("final_action_id", action_context.get("action_id"))
+        final_action_id = action_context.get(
+            "final_action_id", action_context.get("action_id")
+        )
         try:
-            final_action_id = int(final_action_id) if final_action_id is not None else None
+            final_action_id = (
+                int(final_action_id) if final_action_id is not None else None
+            )
         except Exception:
             final_action_id = None
         lane_change_attempt_action_id = action_context.get(
             "lane_change_original_action_id",
-            action_context.get("original_action_id", action_context.get("model_action_id", final_action_id)),
+            action_context.get(
+                "original_action_id",
+                action_context.get("model_action_id", final_action_id),
+            ),
         )
         try:
             lane_change_attempt_action_id = (
@@ -1987,7 +2421,10 @@ class BenchmarkEpisodeEvaluator:
             )
         except Exception:
             lane_change_attempt_action_id = None
-        if lane_change_attempt_action_id in (0, 2) and self.first_lane_change_attempt_step is None:
+        if (
+            lane_change_attempt_action_id in (0, 2)
+            and self.first_lane_change_attempt_step is None
+        ):
             self.first_lane_change_attempt_step = int(step_idx)
         if lane_change_attempt_action_id in (0, 2) and self.first_maneuver_step is None:
             self.first_maneuver_step = int(step_idx)
@@ -2002,9 +2439,9 @@ class BenchmarkEpisodeEvaluator:
                 self.maneuver_in_window = True
         if final_action_id in (0, 2):
             self.benchmark_lane_change_count += 1
-        if (
-            self.previous_final_action_id is not None
-            and ((self.previous_final_action_id == 3 and final_action_id == 4) or (self.previous_final_action_id == 4 and final_action_id == 3))
+        if self.previous_final_action_id is not None and (
+            (self.previous_final_action_id == 3 and final_action_id == 4)
+            or (self.previous_final_action_id == 4 and final_action_id == 3)
         ):
             self.flap_accel_decel_count += 1
         if final_action_id is not None:
@@ -2020,7 +2457,9 @@ class BenchmarkEpisodeEvaluator:
             if lane_change_attempt_action_id != target_lane_change_action_id:
                 self.missed_overtake_opportunity_steps += 1
 
-        current_speed = float(getattr(ego, "speed", 0.0) or 0.0) if ego is not None else 0.0
+        current_speed = (
+            float(getattr(ego, "speed", 0.0) or 0.0) if ego is not None else 0.0
+        )
         self.speed_history.append(current_speed)
         criteria_type = str(self.success_criteria.get("type") or "").strip().lower()
         if (
@@ -2040,15 +2479,21 @@ class BenchmarkEpisodeEvaluator:
         ):
             self.bottleneck_avoidance_step = int(step_idx)
         if bool(self.success_criteria.get("requires_yield", False)):
-            yield_speed_mps = float(self.success_criteria.get("yield_speed_mps", 2.0) or 2.0)
+            yield_speed_mps = float(
+                self.success_criteria.get("yield_speed_mps", 2.0) or 2.0
+            )
             if current_speed <= yield_speed_mps:
                 self.yield_observed_steps += 1
         front_gap_m = step_metrics.get("front_gap_m")
         if front_gap_m is not None:
             self.front_gap_history.append(float(front_gap_m))
-        self.low_speed_blocking_steps += int(bool(step_metrics.get("low_speed_blocking", False)))
+        self.low_speed_blocking_steps += int(
+            bool(step_metrics.get("low_speed_blocking", False))
+        )
         self.ttc_danger_steps += int(bool(step_metrics.get("ttc_danger", False)))
-        self.headway_violation_steps += int(bool(step_metrics.get("headway_violation", False)))
+        self.headway_violation_steps += int(
+            bool(step_metrics.get("headway_violation", False))
+        )
         ttc_sec = step_metrics.get("ttc_sec")
         if ttc_sec is not None and float(ttc_sec) > 0:
             positive_ttc = float(ttc_sec)
@@ -2059,7 +2504,9 @@ class BenchmarkEpisodeEvaluator:
 
         ego_x = _vehicle_x(ego)
         if ego_x is not None:
-            self.max_progress_m = max(self.max_progress_m, float(ego_x - self.initial_x))
+            self.max_progress_m = max(
+                self.max_progress_m, float(ego_x - self.initial_x)
+            )
 
         if criteria_type in {
             "post_brake_recovery",
@@ -2067,13 +2514,19 @@ class BenchmarkEpisodeEvaluator:
             "cut_in_then_recover",
             "stop_go_wave_response",
         }:
-            clear_gap = float(self.success_criteria.get("clear_front_gap_m", 25.0) or 25.0)
-            clear_ttc = float(self.success_criteria.get("clear_front_ttc_sec", 4.0) or 4.0)
+            clear_gap = float(
+                self.success_criteria.get("clear_front_gap_m", 25.0) or 25.0
+            )
+            clear_ttc = float(
+                self.success_criteria.get("clear_front_ttc_sec", 4.0) or 4.0
+            )
             front_clear = front_gap_m is None or float(front_gap_m) >= clear_gap
             ttc_clear = ttc_sec is None or float(ttc_sec) >= clear_ttc
             if self.recovery_clear_step is None and front_clear and ttc_clear:
                 self.recovery_clear_step = int(step_idx)
-            min_recovery_speed = float(self.success_criteria.get("min_recovery_speed_mps", 22.0) or 22.0)
+            min_recovery_speed = float(
+                self.success_criteria.get("min_recovery_speed_mps", 22.0) or 22.0
+            )
             if (
                 self.recovery_clear_step is not None
                 and self.recovery_time_steps is None
@@ -2089,10 +2542,14 @@ class BenchmarkEpisodeEvaluator:
 
         if self._completion_predicate(env, step_metrics):
             self.hold_streak += 1
-            if (not self.task_completed) and self.hold_streak >= self.hold_steps_required:
+            if (
+                not self.task_completed
+            ) and self.hold_streak >= self.hold_steps_required:
                 self.task_completed = True
                 self.completion_step = int(step_idx)
-                self.completion_time_sec = round(step_idx / max(self.policy_frequency, 1.0), 3)
+                self.completion_time_sec = round(
+                    step_idx / max(self.policy_frequency, 1.0), 3
+                )
                 self.completion_speed_mps = round(float(current_speed), 4)
                 self.completion_progress_m = round(float(self.max_progress_m), 4)
         else:
@@ -2113,7 +2570,9 @@ class BenchmarkEpisodeEvaluator:
                 self.failure_reason = "crash"
             elif episode_stop_reason == "episode_timeout_cap":
                 self.failure_reason = "episode_timeout_cap"
-            elif self.initial_front_vehicle_id is None and str(self.success_criteria.get("type") or "").lower() in {
+            elif self.initial_front_vehicle_id is None and str(
+                self.success_criteria.get("type") or ""
+            ).lower() in {
                 "front_gap_band",
                 "overtake",
             }:
@@ -2122,7 +2581,10 @@ class BenchmarkEpisodeEvaluator:
                 self.failure_reason = "task_not_completed"
 
         criteria_type = str(self.success_criteria.get("type") or "").strip().lower()
-        if bool(self.success_criteria.get("passive_trap", False)) and not self.task_completed:
+        if (
+            bool(self.success_criteria.get("passive_trap", False))
+            and not self.task_completed
+        ):
             maneuver_required = criteria_type in {
                 "mandatory_overtake_slow_lead",
                 "timed_gap_overtake",
@@ -2130,12 +2592,19 @@ class BenchmarkEpisodeEvaluator:
                 "multi_lane_route_discipline",
                 "bottleneck_merge_pressure",
             }
-            brake_or_recover_required = criteria_type in {"cut_in_then_recover", "stop_go_wave_response"}
-            min_progress_m = float(self.success_criteria.get("min_progress_m", 0.0) or 0.0)
+            brake_or_recover_required = criteria_type in {
+                "cut_in_then_recover",
+                "stop_go_wave_response",
+            }
+            min_progress_m = float(
+                self.success_criteria.get("min_progress_m", 0.0) or 0.0
+            )
             self.passive_trap_failed = bool(
                 (maneuver_required and self.first_maneuver_step is None)
                 or (brake_or_recover_required and self.recovery_time_steps is None)
-                or (min_progress_m > 0.0 and float(self.max_progress_m) < min_progress_m)
+                or (
+                    min_progress_m > 0.0 and float(self.max_progress_m) < min_progress_m
+                )
             )
 
         return {
@@ -2147,7 +2616,9 @@ class BenchmarkEpisodeEvaluator:
             "difficulty": self.difficulty,
             "case_group": self.case_group,
             "time_limit_sec": round(float(self.time_limit_sec), 3),
-            "benchmark_case_env_overrides": copy.deepcopy(self.case.get("env_overrides") or {}),
+            "benchmark_case_env_overrides": copy.deepcopy(
+                self.case.get("env_overrides") or {}
+            ),
             "benchmark_success_criteria": copy.deepcopy(self.success_criteria),
             "benchmark_initial_lane_rank": self.initial_lane_rank,
             "benchmark_initial_front_gap_m": (
@@ -2163,7 +2634,9 @@ class BenchmarkEpisodeEvaluator:
             "benchmark_criteria_status": copy.deepcopy(self.last_criteria_status),
             "benchmark_scenario_spec": copy.deepcopy(self.scenario_spec_report),
             "benchmark_scenario_spec_applied": bool(
-                self.scenario_spec_metadata.get("benchmark_scenario_spec_applied", bool(self.scenario_spec_report))
+                self.scenario_spec_metadata.get(
+                    "benchmark_scenario_spec_applied", bool(self.scenario_spec_report)
+                )
             ),
             "benchmark_event_ids_applied": list(self.applied_benchmark_event_ids),
             "benchmark_event_types_applied": list(self.applied_benchmark_event_types),
@@ -2172,10 +2645,16 @@ class BenchmarkEpisodeEvaluator:
             "benchmark_overtake_latency_steps": self.overtake_latency_steps,
             "benchmark_recovery_clear_step": self.recovery_clear_step,
             "benchmark_recovery_time_steps": self.recovery_time_steps,
-            "benchmark_unsafe_lane_change_attempts": int(self.unsafe_lane_change_attempts),
+            "benchmark_unsafe_lane_change_attempts": int(
+                self.unsafe_lane_change_attempts
+            ),
             "benchmark_lane_change_count": int(self.benchmark_lane_change_count),
-            "benchmark_safe_overtake_opportunity_steps": int(self.safe_overtake_opportunity_steps),
-            "benchmark_missed_overtake_opportunity_steps": int(self.missed_overtake_opportunity_steps),
+            "benchmark_safe_overtake_opportunity_steps": int(
+                self.safe_overtake_opportunity_steps
+            ),
+            "benchmark_missed_overtake_opportunity_steps": int(
+                self.missed_overtake_opportunity_steps
+            ),
             "benchmark_first_safe_overtake_opportunity_step": self.first_safe_overtake_opportunity_step,
             "benchmark_first_lane_change_attempt_step": self.first_lane_change_attempt_step,
             "benchmark_valid_opportunity_step": self.valid_opportunity_step,

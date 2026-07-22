@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "stress_v3_seal.schema.json",
+  "type": "object",
+  "required": [
+    "artifact_type",
+    "schema_version",
+    "status",
+    "benchmark_version",
+    "science_lock_sha256",
+    "candidate_bundle_sha256",
+    "development_cases_sha256",
+    "sealed_content_sha256",
+    "audit_summary_sha256",
+    "counts",
+    "category_quotas",
+    "rejection_summary",
+    "checker_hashes",
+    "access_policy",
+    "content_sha256"
+  ],
+  "properties": {
+    "artifact_type": {"const": "stress_v3_seal_v1"},
+    "schema_version": {"const": 1},
+    "status": {"const": "passed"},
+    "benchmark_version": {"type": "string", "pattern": "^stress_v3_[0-9]+(?:_[a-z0-9]+)*$"},
+    "science_lock_sha256": {"$ref": "#/$defs/sha256"},
+    "candidate_bundle_sha256": {"$ref": "#/$defs/sha256"},
+    "development_cases_sha256": {"$ref": "#/$defs/sha256"},
+    "sealed_content_sha256": {"$ref": "#/$defs/sha256"},
+    "audit_summary_sha256": {"$ref": "#/$defs/sha256"},
+    "counts": {
+      "type": "object",
+      "required": [
+        "candidate_pairs",
+        "candidate_cases",
+        "selected_pairs",
+        "development_pairs",
+        "development_cases",
+        "sealed_pairs",
+        "sealed_cases",
+        "rejected_candidate_pairs",
+        "unselected_passing_pairs",
+        "candidate_validation_episodes",
+        "sealed_diagnostic_episodes"
+      ],
+      "properties": {
+        "candidate_pairs": {"const": 120},
+        "candidate_cases": {"const": 240},
+        "selected_pairs": {"const": 80},
+        "development_pairs": {"const": 20},
+        "development_cases": {"const": 40},
+        "sealed_pairs": {"const": 60},
+        "sealed_cases": {"const": 120},
+        "rejected_candidate_pairs": {"type": "integer", "minimum": 0, "maximum": 40},
+        "unselected_passing_pairs": {"type": "integer", "minimum": 0, "maximum": 40},
+        "candidate_validation_episodes": {"const": 720},
+        "sealed_diagnostic_episodes": {"const": 1560}
+      },
+      "additionalProperties": false
+    },
+    "category_quotas": {
+      "type": "array",
+      "minItems": 10,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "required": [
+          "category",
+          "development_pairs",
+          "sealed_nuisance_pairs",
+          "sealed_mirrored_pairs",
+          "sealed_event_pairs"
+        ],
+        "properties": {
+          "category": {"type": "string", "minLength": 1},
+          "development_pairs": {"const": 2},
+          "sealed_nuisance_pairs": {"const": 2},
+          "sealed_mirrored_pairs": {"const": 2},
+          "sealed_event_pairs": {"const": 2}
+        },
+        "additionalProperties": false
+      }
+    },
+    "rejection_summary": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "evidence_complete",
+          "mechanical_replay_valid",
+          "privileged_oracle_complete",
+          "observable_oracle_complete",
+          "observable_intent_pair_correct",
+          "candidate_shortcut_rejected",
+          "terminal_safety"
+        ]
+      },
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
+    "checker_hashes": {
+      "type": "object",
+      "required": [
+        "candidate_validation",
+        "independent_replay",
+        "seal_recomputation",
+        "seal_validation",
+        "sealed_access_log",
+        "reviewer_packaging",
+        "snapshot_labels",
+        "temporal_predicates"
+      ],
+      "properties": {
+        "candidate_validation": {"$ref": "#/$defs/sha256"},
+        "independent_replay": {"$ref": "#/$defs/sha256"},
+        "seal_recomputation": {"$ref": "#/$defs/sha256"},
+        "seal_validation": {"$ref": "#/$defs/sha256"},
+        "sealed_access_log": {"$ref": "#/$defs/sha256"},
+        "reviewer_packaging": {"$ref": "#/$defs/sha256"},
+        "snapshot_labels": {"$ref": "#/$defs/sha256"},
+        "temporal_predicates": {"$ref": "#/$defs/sha256"}
+      },
+      "additionalProperties": false
+    },
+    "access_policy": {
+      "type": "object",
+      "required": ["sealed_cases", "authorized_reader", "reviewer_package"],
+      "properties": {
+        "sealed_cases": {"const": "withheld_until_protocol_frozen"},
+        "authorized_reader": {"const": "append_intent_before_read_v1"},
+        "reviewer_package": {"const": "development_only_allowlist_v1"}
+      },
+      "additionalProperties": false
+    },
+    "content_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  },
+  "additionalProperties": false
+}

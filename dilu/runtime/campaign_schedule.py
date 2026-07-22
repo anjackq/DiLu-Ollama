@@ -258,7 +258,9 @@ def _s1_work() -> Iterable[ScheduledWork]:
 
 def _s2_work() -> Iterable[ScheduledWork]:
     for case_index in range(8):
-        case_id = f"development_s2_case_{case_index + 1:02d}"
+        pair_index = case_index // 2 + 1
+        member = "a" if case_index % 2 == 0 else "b"
+        case_id = f"development_s2_pair_{pair_index:02d}_{member}"
         for condition_id in _interleaved_conditions(case_index):
             yield ScheduledWork(
                 work_key=_work_key("S2", "M1", condition_id, case_id),
@@ -272,7 +274,8 @@ def _s2_work() -> Iterable[ScheduledWork]:
 
 def _s3_work() -> Iterable[ScheduledWork]:
     for case_index in range(2):
-        case_id = f"development_s3_case_{case_index + 1:02d}"
+        member = "a" if case_index == 0 else "b"
+        case_id = f"development_s3_pair_01_{member}"
         for condition_id in _interleaved_conditions(case_index):
             models = MODEL_SLOTS[case_index:] + MODEL_SLOTS[:case_index]
             for model_slot in models:

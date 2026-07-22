@@ -37,6 +37,10 @@ def execute_s1_transport_stage(
     benchmark_sha256: str,
     environment_inventory: Mapping[str, Any],
     config: TransportProbeConfig,
+    development_selection_path: Path | None = None,
+    development_cases_path: Path | None = None,
+    public_seal_path: Path | None = None,
+    science_lock_artifact_path: Path | None = None,
     inspect_model: Callable[..., ProbedModel] = inspect_probe_model,
     run_probes: Callable[..., ModelProbeReport] = run_model_transport_probes,
 ) -> S1TransportOutcome:
@@ -96,8 +100,13 @@ def execute_s1_transport_stage(
     artifacts = write_s1_artifacts(
         root=campaign.root,
         science_lock=science_lock,
+        protocol_constants=protocol_constants,
         preflight=preflight,
         report_paths=tuple(report_paths),
+        development_selection_path=development_selection_path,
+        development_cases_path=development_cases_path,
+        public_seal_path=public_seal_path,
+        science_lock_artifact_path=science_lock_artifact_path,
     )
     return S1TransportOutcome(
         status=preflight["status"],

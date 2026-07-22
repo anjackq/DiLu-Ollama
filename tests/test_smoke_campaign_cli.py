@@ -6,11 +6,13 @@ import sys
 from pathlib import Path
 
 import yaml
+import pytest
 
 from dilu.runtime.protocol_locks import (
     build_scientific_protocol_lock,
     write_lock_document,
 )
+from scripts.run_stress_v3_smoke import _verify_s1_source_state
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -169,3 +171,19 @@ def test_s1_requires_explicit_live_authorization(tmp_path: Path) -> None:
     assert "--authorize-live-s1" in s1.stderr
     assert not (output_root / "RUNTIME_PROTOCOL_LOCK.json").exists()
     assert not (output_root / "S1_MANIFEST.json").exists()
+
+
+def test_s1_source_state_must_match_s0_before_live_execution() -> None:
+    frozen = {
+        "git_commit": "abc123",
+        "git_branch": "feature/test",
+        "git_dirty": True,
+        "git_diff_sha256": SHA_A,
+        "code_fingerprint_sha256": SHA_A,
+    }
+
+    _verify_s1_source_state({"source_state": frozen}, dict(frozen))
+
+    drifted = {**frozen, "git_diff_sha256": "sha256:" + "b" * 64}
+    with pytest.raises(ValueError, match="Source state drifted between S0 and S1"):
+        _verify_s1_source_state({"source_state": frozen}, drifted)
