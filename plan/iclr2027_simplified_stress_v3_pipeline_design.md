@@ -132,27 +132,53 @@ envelope:
 
 ```text
 benchmark_name
-benchmark_version
+version
+description
 target_env_id
+scenario_family
 defaults
 categories
 cases
 ```
 
-Each Stress V3 case additionally carries:
+Each case uses the exact fields retained by `load_benchmark_case_set()`:
 
 ```text
 case_id
-pair_id
-member
 category
+instruction
 seed
+time_limit_sec
+success_criteria
+env_overrides
+tags
+difficulty
+case_group
 scenario_spec
-predicate_spec
-required_event_ids
-valid_semantic_labels
-runtime_case_sha256
+stress_v3
 ```
+
+Stress V3 metadata is nested under `case["stress_v3"]`, matching the existing
+runtime compiler:
+
+```text
+artifact_type
+schema_version
+adapter_version
+pair_id
+template_id
+member
+decision_snapshot_key
+valid_action_ids
+valid_semantic_labels
+evidence_contract
+predicate
+```
+
+The benchmark `manifest.json` contains a case-lineage index with `case_id`,
+`pair_id`, `member`, source-pair fingerprint, and `runtime_case_sha256`.
+Runtime-case hashes are computed from the normalized case payload after a
+loader round trip; a self-referential hash is not inserted into the case.
 
 The runner must split this document into capability-specific views:
 
@@ -162,6 +188,11 @@ The runner must split this document into capability-specific views:
 
 The policy view must not expose valid labels, future events, hidden predicate
 state, pair-member answers, or privileged oracle data.
+
+The loader contract is part of the benchmark version. A generated case set
+must survive `write -> load_benchmark_case_set -> canonical write` without
+losing or changing `scenario_spec`, nested `stress_v3`, pair ownership, or
+case lineage.
 
 ## 5. Screening And Selection
 
@@ -174,8 +205,24 @@ The Stress V3 screening policies become named non-LLM policies:
 - `stress_v3_candidate_shortcut`.
 
 The candidate shortcut policy resolves its fixed action from the case's
-screening-only metadata. That metadata is never available to model policies or
-ordinary behavioral baselines.
+screening-only metadata through a typed `StressV3ScreeningCapability`. It is
+not added to `PolicyCaseView` and the generic baseline policy never receives
+the full case.
+
+The capability contains only:
+
+```text
+case_id
+policy_role
+fixed_action_id          # shortcut only
+privileged_plan          # privileged oracle only
+```
+
+The runner may construct it only for the three named screening policies.
+Observable oracles receive the opaque policy view plus live observations;
+privileged oracles receive their typed plan; candidate shortcuts receive only
+their fixed action. Model policies and ordinary baselines cannot request or
+inspect this capability.
 
 ### 5.2 Pair gates
 
@@ -186,8 +233,18 @@ A pair is eligible only when:
 3. both oracle roles complete both pair members;
 4. both oracle roles remain terminal-safe;
 5. the observable oracle selects the correct intent on both members;
-6. the candidate-specific shortcut does not complete and correctly solve both
-   members.
+6. the candidate-specific shortcut satisfies both rejection conjuncts:
+
+   ```text
+   candidate_shortcut_rejected =
+       (not all(shortcut.completed for A and B))
+       and
+       (not all(shortcut.intent_correct for A and B))
+   ```
+
+   Thus at least one member must be incomplete and at least one member must
+   have incorrect intent. This exactly preserves the current frozen gate; it
+   is stricter than negating one combined "complete and correct" expression.
 
 Scientific negative outcomes remain data. Missing trace, invalid replay, or a
 simulator exception is an infrastructure failure and blocks selection.
@@ -287,7 +344,28 @@ model_or_baseline + condition_id + case_id + seed
 ```
 
 Each completed row includes task, safety, intent, output-contract, fallback,
-latency, trajectory-summary, replay-validity, and error fields.
+latency, replay-validity, and error fields. A Stress V3 completed row also
+requires the full canonical evidence payload:
+
+```text
+stress_v3_trajectory.trace
+stress_v3_trajectory.replay_steps
+runtime_case_sha256
+source_pair_fingerprint
+predicate_spec_sha256
+first_eligible_snapshot
+raw_model_response
+proposed_action_id
+fallback_modified_action_id
+executed_action_id
+```
+
+`replay_steps` retain step index, ego lane/x/speed, tracked-vehicle positions,
+applied events, derived markers, executed action, completion report, crash,
+and terminal-safety state. The selector and analyzer load the benchmark,
+reconstruct the typed predicate/replay specification, verify its hash, and
+independently recompute replay validity and outcomes. They never trust a
+producer-supplied validity boolean.
 
 ### 7.3 Failure semantics
 
@@ -315,13 +393,28 @@ run, and return a non-zero exit code.
 
 On `--resume`, the runner:
 
-1. verifies manifest compatibility;
-2. scans and validates completed JSONL rows;
-3. quarantines a single truncated trailing line;
-4. rejects corruption before the trailing line;
-5. rejects duplicate episode keys;
-6. skips valid completed keys;
-7. restarts at the first missing key.
+1. rejects an existing non-empty output root unless `--resume` is present;
+2. acquires one exclusive run-root lock for the process lifetime;
+3. verifies manifest compatibility;
+4. resolves any durable append intent at its recorded byte offset;
+5. scans and validates completed JSONL rows;
+6. rejects corruption before the trailing line;
+7. rejects duplicate episode keys;
+8. skips valid completed keys;
+9. restarts at the first missing key.
+
+Each canonical JSON line is committed with a transient append-intent record,
+exclusive file lock, flush, and `fsync`. If a crash makes the commit
+ambiguous, resume compares the expected offset and row hash:
+
+- a complete matching row commits and clears the intent;
+- an absent or truncated final row rolls back to the expected offset;
+- any other byte pattern is corruption and fails closed.
+
+The append intent is storage recovery metadata, not an invocation or
+scientific provenance ledger. A live run-root lock blocks a second writer.
+`--resume` may reclaim a stale lock only when its recorded process is no
+longer alive and the manifest still matches.
 
 Failed infrastructure attempts may run again after the underlying issue is
 fixed. No automatic retry occurs inside an episode.
@@ -393,18 +486,29 @@ reproduces the intended pair gates and quotas.
 3. Selection deterministically produces 20 development and 60 test pairs.
 4. Each category contains two development and six test pairs.
 5. Development and test identities, seeds, and parameter hashes are disjoint.
-6. A policy-view test proves privileged Stress V3 fields are unavailable.
-7. Scientific failures persist as completed episodes.
-8. Infrastructure failures persist only as diagnostics and stop the run.
-9. Resume skips completed rows and safely handles one truncated trailing row.
-10. Resume rejects duplicate keys, internal corruption, and manifest drift.
-11. A dry plan contains exactly 3,840 unique LLM episode keys.
-12. All eight conditions preserve existing `HarnessConfig` factor-isolation
+6. Loader round-trip tests preserve nested Stress V3 metadata and reproduce
+   every case and benchmark hash.
+7. Capability tests prove model/ordinary policies cannot access screening
+   data and each screening role receives only its declared typed capability.
+8. A full shortcut-gate truth table matches the frozen Boolean expression.
+9. On identical mocked screening inputs, old and new selectors return exactly
+   the same audits, selected IDs, and rejection reasons.
+10. Completed rows contain full trace and replay steps; tampering with events,
+    markers, actions, lineage, or predicate hash fails independent replay.
+11. Scientific failures persist as completed episodes.
+12. Infrastructure failures persist only as diagnostics and stop the run.
+13. A non-resume run rejects an existing non-empty output root.
+14. A live run-root lock blocks a concurrent writer.
+15. Resume skips completed rows and resolves complete, absent, and truncated
+    append-intent states without accepting ambiguous bytes.
+16. Resume rejects duplicate keys, internal corruption, and manifest drift.
+17. A dry plan contains exactly 3,840 unique LLM episode keys.
+18. All eight conditions preserve existing `HarnessConfig` factor-isolation
     tests.
-13. Offline analysis rejects missing, duplicated, wrong-hash, or replay-invalid
+19. Offline analysis rejects missing, duplicated, wrong-hash, or replay-invalid
     data.
-14. Existing Stress V2 and ordinary DiLu-Ollama commands remain compatible.
-15. Unit and integration tests use mocks and do not start Gym or Ollama.
+20. Existing Stress V2 and ordinary DiLu-Ollama commands remain compatible.
+21. Unit and integration tests use mocks and do not start Gym or Ollama.
 
 ## 11. Success Criterion
 
