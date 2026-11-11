@@ -71,6 +71,63 @@ class MinimalFactorialCalibrationGateTests(unittest.TestCase):
 
             self.assertFalse(any(output.iterdir()))
 
+    def test_runner_uses_registered_fix_revision_gate_and_records_it(self) -> None:
+        claim, cases = _claim_bundle()
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            claim_path = repo / "results" / "iclr2027" / "llm_campaign" / "campaign_manifest.json"
+            claim_path.parent.mkdir(parents=True)
+            claim_path.write_text(json.dumps(claim, sort_keys=True), encoding="utf-8")
+            (repo / "cases.json").write_text(json.dumps(cases, sort_keys=True), encoding="utf-8")
+            registration_path = repo / "registration.yaml"
+            registration_path.write_text("unused: true\n", encoding="utf-8")
+            output = repo / "results" / "iclr2027" / "baselines"
+            environment = claim["runtime_snapshot"]["environment_config"]
+            version = claim["runtime_snapshot"]["primary_metric_spec"]["version"]
+            record = {"gate": "registered_fix_revision_v1", "execution_revision": "c" * 40}
+
+            def episode(**kwargs: object) -> dict[str, object]:
+                return {
+                    "baseline_policy": kwargs["policy"].name,
+                    "baseline_safety_shields_enabled": True,
+                    "case_id": kwargs["case"]["case_id"],
+                    "simulator_seed": kwargs["case"]["seed"],
+                    "safety_shields_enabled": True,
+                    "balanced_driving_score_policy_version": version,
+                }
+
+            target = "dilu.runtime.minimal_factorial_calibration."
+            with (
+                mock.patch(target + "require_complete_claim_campaign"),
+                mock.patch(target + "require_frozen_checkout") as frozen_gate,
+                mock.patch(target + "load_fix_revision_registration") as load_registration,
+                mock.patch(target + "evaluator_import_closure", return_value=("a.py",)),
+                mock.patch(target + "require_fix_revision_checkout", return_value=record) as fix_gate,
+                mock.patch(
+                    target + "resolve_simulation_env_bundle",
+                    return_value={
+                        "env_config_snapshot": environment,
+                        "env_config_map": {"highway-fast-v0": environment},
+                    },
+                ),
+                mock.patch(target + "run_baseline_episode", side_effect=episode),
+                mock.patch(
+                    target + "aggregate_results",
+                    side_effect=lambda name, rows, **_kw: {"baseline_policy": name},
+                ),
+            ):
+                run_baseline_campaign(
+                    claim_path,
+                    output_root=output,
+                    fix_revision_registration=registration_path,
+                )
+
+            frozen_gate.assert_not_called()
+            load_registration.assert_called_once_with(registration_path)
+            self.assertEqual(fix_gate.call_args.args[4], ("a.py",))
+            manifest = json.loads((output / "baseline_manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["execution_provenance"], record)
+
     def test_completion_gate_rejects_ledger_trace_join_failure(self) -> None:
         claim, _cases = _claim_bundle()
         schedule = claim["schedule"]

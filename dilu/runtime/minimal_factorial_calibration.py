@@ -16,6 +16,11 @@ from evaluate_non_llm_baselines import (
     write_csv,
 )
 
+from ._calibration_fix_revision import (
+    evaluator_import_closure,
+    load_fix_revision_registration,
+    require_fix_revision_checkout,
+)
 from ._minimal_factorial_calibration_completion import (
     require_complete_claim_campaign,
 )
@@ -129,6 +134,7 @@ def run_baseline_campaign(
     claim_manifest_path: Path,
     *,
     output_root: Path,
+    fix_revision_registration: Path | None = None,
 ) -> Path:
     claim_path = Path(claim_manifest_path).resolve(strict=True)
     claim = _load_object(claim_path)
@@ -153,7 +159,20 @@ def run_baseline_campaign(
         raise ValueError("Checked-in case-set hash drifted from c111.")
 
     snapshot = _mapping(claim.get("runtime_snapshot"), "runtime snapshot")
-    require_frozen_checkout(repo_root, snapshot, cases)
+    if fix_revision_registration is None:
+        require_frozen_checkout(repo_root, snapshot, cases)
+        execution_provenance: dict[str, Any] = {
+            "gate": "frozen_checkout_v1",
+            "execution_revision": snapshot.get("code_revision"),
+        }
+    else:
+        execution_provenance = require_fix_revision_checkout(
+            repo_root,
+            snapshot,
+            cases,
+            load_fix_revision_registration(fix_revision_registration),
+            evaluator_import_closure(repo_root),
+        )
     runtime = dict(_mapping(snapshot.get("runtime_config"), "runtime config"))
     expected_environment = _mapping(
         snapshot.get("environment_config"),
@@ -187,6 +206,7 @@ def run_baseline_campaign(
         "expected_rows": contract.expected_rows,
         "shield_config": dict(contract.shield_config),
         "provenance": dict(contract.provenance),
+        "execution_provenance": execution_provenance,
     }
 
     case_by_id = {str(case["case_id"]): dict(case) for case in cases}

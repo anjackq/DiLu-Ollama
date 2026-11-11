@@ -45,7 +45,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--stage", choices=("stage1", "stage2"), required=True)
     run.add_argument("--resume", action="store_true")
     run.add_argument("--max-episodes", type=_positive_int)
-    commands.add_parser("baselines")
+    baselines = commands.add_parser("baselines")
+    baselines.add_argument(
+        "--fix-revision-registration",
+        type=Path,
+        default=None,
+        help="Registered allowlist permitting execution at a descendant fix revision.",
+    )
     commands.add_parser("status")
     return parser
 
@@ -67,14 +73,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_episodes=args.max_episodes,
         )
     elif args.command == "baselines":
-        result = _run_baselines(manifest)
+        result = _run_baselines(manifest, args.fix_revision_registration)
     else:
         result = campaign_status(manifest)
     print(json.dumps(_json_value(result), sort_keys=True, default=str))
     return 0
 
 
-def _run_baselines(manifest_path: Path) -> Path:
+def _run_baselines(
+    manifest_path: Path, fix_revision_registration: Path | None = None
+) -> Path:
     try:
         from dilu.runtime.minimal_factorial_calibration import (
             run_baseline_campaign,
@@ -89,6 +97,7 @@ def _run_baselines(manifest_path: Path) -> Path:
     return run_baseline_campaign(
         base / manifest.outputs.llm_campaign / "campaign_manifest.json",
         output_root=base / manifest.outputs.baselines,
+        fix_revision_registration=fix_revision_registration,
     )
 
 

@@ -1,0 +1,43 @@
+# Registered fix-revision allowlist for the V5 matched non-LLM calibration.
+#
+# The registered calibration path at the frozen claim revision crashes before
+# writing any artifact (KeyError: headline_metric_order); commit 2cac9d9 fixed
+# it. This registration permits execution at a clean descendant revision only if
+# every evaluator-import-closure file that differs from the frozen revision is
+# listed here with a rationale. dilu/runtime/dilu_scoring.py and all task
+# predicates must still match the claim fingerprints byte-for-byte; scoring,
+# task_benchmark, highway_env_config, safety_shields, non_llm_baselines,
+# evaluate_non_llm_baselines and the Stress V2 case set are unchanged.
+frozen_revision: cb965349db000dbdcb5201914bfbc95ca35bb62e
+allowlist:
+  dilu/runtime/minimal_factorial_calibration.py: >-
+    Calibration orchestration: 2cac9d9 builds the full baseline reporting spec
+    (the registered bug fix) and this branch adds the fix-revision gate wiring
+    and execution provenance; episode execution and scoring calls are unchanged.
+  dilu/runtime/_calibration_fix_revision.py: >-
+    New registered fix-revision gate module; provenance checks only, not on the
+    episode or scoring path.
+  dilu/runtime/_harness_config_support.py: >-
+    Additive V8 output-enforcement enum member (backend_schema_grounded) and
+    condition-id inverse; V5 conditions and ShieldConfig defaults unchanged
+    (shield config is separately checked against the frozen snapshot).
+  dilu/driver_agent/driverAgent.py: >-
+    V8 grounded (O2) available-action threading; returns None for every non-O2
+    condition and is not invoked by the non-LLM baseline evaluator.
+  dilu/runtime/_scientific_contract_validation.py: >-
+    LLM transport contract validation (V8 grounded schema); imported by the
+    evaluator module but not executed for non-LLM policies.
+  dilu/runtime/_scientific_transport_checks.py: >-
+    LLM transport checks (V8 grounded schema); not executed for non-LLM policies.
+  dilu/runtime/_scientific_transport_response.py: >-
+    LLM transport response decoding (V8 grounded schema); not executed for
+    non-LLM policies.
+  dilu/runtime/ollama_scientific_client.py: >-
+    Ollama transport client (V8 grounded schema); not executed for non-LLM
+    policies.
+  dilu/runtime/scientific_transport_records.py: >-
+    LLM transport record types (V8 grounded schema); not executed for non-LLM
+    policies.
+  dilu/runtime/scientific_transport_types.py: >-
+    LLM transport type definitions (V8 grounded schema); not executed for
+    non-LLM policies.
