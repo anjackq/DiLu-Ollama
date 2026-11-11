@@ -20,6 +20,7 @@ from ._minimal_factorial_manifest import (
 from ._minimal_factorial_manifest import (
     write_frozen_campaign_manifest as _write_frozen_campaign_manifest,
 )
+from ._case_set_registry import REGISTERED_CASE_SETS
 from ._minimal_factorial_schedule_support import canonical_sha256
 from ._scientific_runtime_binding import ScientificEpisodeIdentity
 from ._scientific_transport_validation import require_model_digest
@@ -77,15 +78,18 @@ def select_smoke_case(
 
 
 def select_stage1_cases(
-    case_set: Mapping[str, Any], hash_prefix: str
+    case_set: Mapping[str, Any], hash_prefix: str, *, per_category: int = 3
 ) -> tuple[Mapping[str, Any], ...]:
-    case_fingerprint(case_set)
+    fingerprint = case_fingerprint(case_set)
+    available = REGISTERED_CASE_SETS[fingerprint].cases_per_category
+    if isinstance(per_category, bool) or not 1 <= per_category <= available:
+        raise ValueError(f"per_category must be in [1, {available}].")
     selected: list[Mapping[str, Any]] = []
     for category in sorted({case["category"] for case in case_set["cases"]}):
         cases = [case for case in case_set["cases"] if case["category"] == category]
         selected.extend(
             sorted(cases, key=lambda case: _digest(f"{hash_prefix}|{case['case_id']}"))[
-                :3
+                :per_category
             ]
         )
     return tuple(selected)
@@ -119,7 +123,11 @@ def build_union_schedule(
     runtime_snapshot: RuntimeSnapshot,
 ) -> tuple[ScheduledEpisode, ...]:
     fingerprint, revision = _binding(runtime_snapshot, case_set)
-    stage1 = select_stage1_cases(case_set, manifest.selection.stage1_hash_prefix)
+    stage1 = select_stage1_cases(
+        case_set,
+        manifest.selection.stage1_hash_prefix,
+        per_category=int(manifest.selection.stage1_cases_per_category),
+    )
     selected = {case["case_id"] for case in stage1}
     remaining = tuple(
         case for case in case_set["cases"] if case["case_id"] not in selected

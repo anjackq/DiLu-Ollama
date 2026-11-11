@@ -25,6 +25,10 @@ from ._harness_config_support import (
     TraceLevel,
     TransportProfile,
 )
+from ._case_set_registry import (  # noqa: F401  (re-exported for callers)
+    REGISTERED_CASE_SETS,
+    registered_case_fingerprint,
+)
 from ._minimal_factorial_provenance import validate_schedule_rows
 from ._minimal_factorial_schedule_support import (
     BootstrapSpec,
@@ -51,7 +55,6 @@ from .harness_config import (
     resolve_main_conditions,
 )
 from .highway_env_config import resolve_simulation_env_bundle
-from .task_benchmark import build_benchmark_case_set_fingerprint
 from .scientific_trace import trace_schema_sha256
 
 SHORT_CASE_FINGERPRINT = "dilu_highway_reactive_stress_v2:ed2f63e396fc1b87"
@@ -64,6 +67,8 @@ REGISTERED_MANIFEST_SHAS = frozenset(
         MANIFEST_SHA,
         "a70cc45c4e1fa0bf1f5a1b49b743c7a8fcd851133ff0d192465fa45abcdff5d9",
         "e4b73aa7466d74d669378a1e4ba880b200b8091c86f3ce14fa1e5b610f8f2b0d",
+        # V9 standard-suite factorial (configs/iclr2027/standard_suite_factorial_v9.yaml)
+        "f78cf73d9b215f23b423dc1d8910cff8d1b5bba5d5160910cc0e2deaca572b03",
     }
 )
 REVISION_RE = re.compile(r"\A[0-9a-fA-F]{40}\Z")
@@ -204,20 +209,7 @@ def build_harness_config(
 
 
 def case_fingerprint(case_set: Mapping[str, Any]) -> str:
-    cases = case_set.get("cases") if isinstance(case_set, Mapping) else None
-    if not isinstance(cases, list) or len(cases) != 120:
-        raise ValueError("Case-set count drifted.")
-    categories = {case.get("category") for case in cases}
-    if len(categories) != 10 or any(
-        sum(case.get("category") == category for case in cases) != 12
-        for category in categories
-    ):
-        raise ValueError("Case categories drifted.")
-    if build_benchmark_case_set_fingerprint(dict(case_set)) != SHORT_CASE_FINGERPRINT:
-        raise ValueError("Short case fingerprint drifted.")
-    if "sha256:" + canonical_sha256(case_set) != CASE_FINGERPRINT:
-        raise ValueError("Full case fingerprint drifted.")
-    return CASE_FINGERPRINT
+    return registered_case_fingerprint(case_set)
 
 
 def build_runtime_snapshot(
