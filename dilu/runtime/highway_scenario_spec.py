@@ -395,6 +395,10 @@ def _vehicle_by_benchmark_id(env: Any, vehicle_id: str) -> Any:
 
 
 def apply_highway_scenario_spec(env: Any, case: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    from dilu.traffic.scenario_v3 import install_traffic_v3, is_v3_case
+
+    if is_v3_case(case):
+        return install_traffic_v3(env, case)
     spec = normalize_scenario_spec((case or {}).get("scenario_spec"))
     if not spec:
         return {
@@ -444,6 +448,10 @@ def apply_highway_scenario_events(
     step_idx: int,
     applied_event_ids: Optional[MutableSet[str]] = None,
 ) -> Dict[str, Any]:
+    from dilu.traffic.scenario_v3 import is_v3_case, step_traffic_v3
+
+    if is_v3_case(case):
+        return step_traffic_v3(env, case, step_idx=step_idx)
     spec = normalize_scenario_spec((case or {}).get("scenario_spec"))
     events = list(spec.get("events") or [])
     if not events:
