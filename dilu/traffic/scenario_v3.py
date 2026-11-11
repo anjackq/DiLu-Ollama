@@ -125,7 +125,12 @@ def install_traffic_v3(env: Any, case: Mapping[str, Any]) -> dict[str, Any]:
         spec.road,
         np.random.default_rng(spec.traffic.traffic_seed),
     )
-    npc_count = treadmill.populate(road, ego)
+    npc_count = treadmill.populate(road, ego)  # may lower ego.speed to a safe start behind its leader
+    if hasattr(ego, "target_speeds"):
+        # largest discrete target speed not above the (possibly lowered) start speed
+        index = int(np.searchsorted(ego.target_speeds, float(ego.speed) + 1e-9, side="right")) - 1
+        ego.speed_index = max(0, index)
+        ego.target_speed = ego.index_to_speed(ego.speed_index)
     u.dilu_traffic_v3 = TrafficV3State(spec, treadmill, params.name, parameter_set_sha256(params))
     return {
         "benchmark_scenario_spec_applied": True,

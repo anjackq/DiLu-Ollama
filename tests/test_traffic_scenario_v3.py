@@ -55,6 +55,19 @@ def test_same_seed_reproduces_and_a_new_seed_differs() -> None:
     assert run(11) == run(11) and run(11) != run(12)
 
 
+def test_dense_start_is_consistent_around_the_ego() -> None:
+    # Phase 0a smoke (Task 8): with the ego placed at 25 m/s into dense traffic running ~14 m/s,
+    # every policy crashed within 2-4 decisions. Initial speeds must be consistent around the ego.
+    for seed in (1, 2, 3):
+        case = v3_case(density=30.0, traffic_seed=seed)
+        env = make_env(case)
+        apply_highway_scenario_spec(env, case)
+        for step in range(1, 4):
+            apply_highway_scenario_events(env, case, step_idx=step, applied_event_ids=set())
+            env.step(1)
+        assert not any(v.crashed for v in env.unwrapped.road.vehicles), seed
+
+
 def test_legacy_cases_still_reproduce_v5() -> None:
     runtime = load_runtime_config("configs/iclr2027/minimal_factorial_runtime.yaml")
     for case_id, (steps, crashed, speed) in GOLDEN_V5_IDLE.items():

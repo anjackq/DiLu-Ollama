@@ -49,6 +49,19 @@ def _idm_acceleration(
     return float(idm.accel_mps2 * (free - (s_star / max(centre_gap, 1e-3)) ** 2))
 
 
+def _safe_follow_speed(
+    idm: IdmParams, length: float, cap: float, x: float, leader: tuple[float, float, float] | None
+) -> float:
+    """Highest speed <= cap whose IDM braking behind ``leader`` (x, length, speed) stays safe."""
+    if leader is None:
+        return float(cap)
+    lead_x, lead_len, lead_speed = leader
+    for speed in np.arange(cap, -1e-9, -0.5):
+        if _idm_acceleration(idm, length, float(speed), lead_speed, lead_x - x, lead_len) >= -FOLLOWER_BRAKE_MPS2:
+            return float(speed)
+    return 0.0
+
+
 def _occupies_main_lane(road: Road, vehicle: Any, lane: int) -> bool:
     """A vehicle occupies a main lane if it is in it, changing into it, or straddling it.
 
@@ -102,22 +115,37 @@ class Treadmill:
         return self.config.density_veh_per_km_per_lane * window_km
 
     def populate(self, road: Road, ego: Any) -> int:
-        """Fill every main lane of the window with round(target) vehicles at jittered slots."""
+        """Fill every main lane of the window with round(target) vehicles at jittered slots.
+
+        Speeds are assigned front to back with the ego as a vehicle of its lane: each vehicle
+        (and the ego, whose speed may only be lowered) gets the highest speed up to its cap at
+        which IDM braking behind its leader stays within FOLLOWER_BRAKE_MPS2.
+        """
         n = int(round(self.target_per_lane))
         intervals = self._usable_intervals(float(ego.position[0]))
         total = sum(b - a for a, b in intervals)
         if n <= 0 or total <= 0:
             return 0
         spacing = total / n
+        ego_lane = ego.lane_index[2] if lane_kind(road, ego.lane_index) == "main" else None
         placed = 0
         for lane in range(self.road_spec.lanes):
             slots = [(k + 0.5 + self.rng.uniform(-SLOT_JITTER, SLOT_JITTER)) * spacing for k in range(n)]
-            drafts = [(self._map_slot(u, intervals), self._sample(lane)) for u in slots]
-            leader: tuple[float, float] | None = None
-            for x, profile in sorted(drafts, key=lambda item: -item[0]):
-                speed = self._equilibrium_speed(profile, x, leader)
+            items: list[tuple[float, DriverProfile | None]] = [
+                (self._map_slot(u, intervals), self._sample(lane)) for u in slots
+            ]
+            if lane == ego_lane:
+                items.append((float(ego.position[0]), None))
+            leader: tuple[float, float, float] | None = None
+            for x, profile in sorted(items, key=lambda item: -item[0]):
+                if profile is None:
+                    length = float(getattr(ego, "LENGTH", 5.0))
+                    ego.speed = _safe_follow_speed(_DEFAULT_IDM, length, float(ego.speed), x, leader)
+                    leader = (x, length, float(ego.speed))
+                    continue
+                speed = _safe_follow_speed(profile.idm, profile.length_m, profile.idm.v0_mps, x, leader)
                 self._add(road, lane, x, speed, profile)
-                leader = (x, profile.length_m)
+                leader = (x, profile.length_m, speed)
                 placed += 1
         return placed
 
