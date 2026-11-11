@@ -228,7 +228,14 @@ def build_runtime_snapshot(
         canonical_sha256([case["success_criteria"] for case in case_set["cases"]]),
         _file_sha(Path(__file__).with_name("_scientific_trace_serialization.py")),
     )
-    if observed != (SOURCE_SHA, *FINGERPRINTS):
+    expected = (
+        SOURCE_SHA,
+        FINGERPRINTS[0],
+        FINGERPRINTS[1],
+        REGISTERED_CASE_SETS[fingerprint].predicate_fingerprint,
+        FINGERPRINTS[3],
+    )
+    if observed != expected:
         raise ValueError(f"Frozen provenance drifted: observed={observed}.")
     environment = resolve_simulation_env_bundle(
         runtime,

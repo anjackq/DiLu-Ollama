@@ -34,6 +34,15 @@ class CaseSetRegistryTest(unittest.TestCase):
         spec = REGISTERED_CASE_SETS[_REACTIVE_V1]
         self.assertEqual((spec.case_count, spec.categories, spec.cases_per_category), (60, 6, 10))
 
+    def test_each_registered_suite_pins_its_task_predicates(self) -> None:
+        from dilu.runtime._minimal_factorial_schedule_support import canonical_sha256
+
+        for name in ("dilu_highway_reactive_stress_v2", "dilu_highway_reactive_v1"):
+            case_set = _load(name)
+            spec = REGISTERED_CASE_SETS[case_fingerprint(case_set)]
+            observed = canonical_sha256([case["success_criteria"] for case in case_set["cases"]])
+            self.assertEqual(spec.predicate_fingerprint, observed, name)
+
     def test_rejects_count_drift_with_the_existing_message(self) -> None:
         case_set = _load("dilu_highway_reactive_stress_v2")
         case_set["cases"] = case_set["cases"][:-1]

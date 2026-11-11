@@ -25,6 +25,7 @@ class CaseSetSpec:
     case_count: int
     categories: int
     cases_per_category: int
+    predicate_fingerprint: str
 
 
 REGISTERED_CASE_SETS: Mapping[str, CaseSetSpec] = MappingProxyType(
@@ -35,6 +36,7 @@ REGISTERED_CASE_SETS: Mapping[str, CaseSetSpec] = MappingProxyType(
             120,
             10,
             12,
+            "9cada55048a6f6bc40ea52de0a4719ae189fe979aa244f7eb5a01b2f657739ed",
         ),
         REACTIVE_V1_CASE_FINGERPRINT: CaseSetSpec(
             "dilu_highway_reactive_v1",
@@ -42,6 +44,7 @@ REGISTERED_CASE_SETS: Mapping[str, CaseSetSpec] = MappingProxyType(
             60,
             6,
             10,
+            "32c654168ef7888da47b57bddc3b26e0b6cdc40ddd29b0b5798850ea10634fca",
         ),
     }
 )
