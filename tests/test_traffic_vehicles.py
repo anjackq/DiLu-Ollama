@@ -52,6 +52,31 @@ def test_merger_does_not_force_into_a_closed_platoon() -> None:
     assert not m.crashed
 
 
+def test_no_lane_change_into_a_faster_vehicle_alongside() -> None:
+    # Reproduces the treadmill crash traced in Task 4: B is stuck behind a slow leader and the
+    # faster A is 2.5 m ahead in the target lane (side by side). highway-env's IDM desired gap
+    # (no max(0, .) on the dynamic term) turned negative and MOBIL approved the change.
+    road = build_road(RoadSpec(3, 3000.0), np.random.default_rng(0))
+    slow = ProfiledIDMVehicle.from_profile(road, ("m0", "m1", 1), 113.0, 15.0, normal_profile(v0_mps=15.0))
+    b = ProfiledIDMVehicle.from_profile(road, ("m0", "m1", 1), 98.1, 21.8, normal_profile(v0_mps=27.0))
+    a = ProfiledIDMVehicle.from_profile(road, ("m0", "m1", 0), 100.5, 28.6, normal_profile(v0_mps=30.0))
+    road.vehicles += [slow, b, a]
+    assert b.mobil(("m0", "m1", 0)) is False
+
+
+def test_no_simultaneous_change_into_the_same_lane_from_both_sides() -> None:
+    # Traced in Task 4 (density 18, seeds 10 and 19): vehicles from lanes 0 and 2 committed to
+    # the middle lane at the same spot. A has already committed; B must not.
+    road = build_road(RoadSpec(3, 3000.0), np.random.default_rng(0))
+    a = ProfiledIDMVehicle.from_profile(road, ("m0", "m1", 0), 100.0, 25.0, normal_profile(v0_mps=28.0))
+    b = ProfiledIDMVehicle.from_profile(road, ("m0", "m1", 2), 101.0, 25.0, normal_profile(v0_mps=28.0))
+    slow_a = ProfiledIDMVehicle.from_profile(road, ("m0", "m1", 0), 125.0, 15.0, normal_profile(v0_mps=15.0))
+    slow_b = ProfiledIDMVehicle.from_profile(road, ("m0", "m1", 2), 125.0, 15.0, normal_profile(v0_mps=15.0))
+    road.vehicles += [a, b, slow_a, slow_b]
+    a.target_lane_index = ("m0", "m1", 1)
+    assert b.mobil(("m0", "m1", 1)) is False
+
+
 def test_exiting_vehicle_takes_the_off_ramp() -> None:
     spec = RoadSpec(3, 3000.0, off_ramps=(OffRamp(1200.0, 150.0),))
     road = build_road(spec, np.random.default_rng(0))

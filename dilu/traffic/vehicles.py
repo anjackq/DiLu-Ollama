@@ -83,10 +83,50 @@ class ProfiledIDMVehicle(IDMVehicle):
         return vehicle
 
     def desired_gap(self, ego_vehicle: Any, front_vehicle: Any = None, projected: bool = True) -> float:
-        """IDM desired gap with a length-aware jam distance (centre-to-centre)."""
-        d_star = super().desired_gap(ego_vehicle, front_vehicle, projected)
+        """Treiber IDM desired gap, centre-to-centre, with a length-aware jam distance.
+
+        s* = s0 + (L_ego + L_front)/2 + max(0, v*T + v*dv / (2*sqrt(a*b))). highway-env omits
+        the max(0, .), so a faster vehicle alongside yields a negative s* and MOBIL approves a
+        lane change into it.
+        """
+        ab = -self.COMFORT_ACC_MAX * self.COMFORT_ACC_MIN
+        if projected:
+            dv = float(np.dot(ego_vehicle.velocity - front_vehicle.velocity, ego_vehicle.direction))
+        else:
+            dv = float(ego_vehicle.speed - front_vehicle.speed)
+        speed = float(ego_vehicle.speed)
+        dynamic = speed * self.TIME_WANTED + speed * dv / (2.0 * np.sqrt(ab))
         lengths = getattr(ego_vehicle, "LENGTH", 5.0) + getattr(front_vehicle, "LENGTH", 5.0)
-        return d_star - self.DISTANCE_WANTED + self.dilu_min_gap_m + lengths / 2.0
+        return self.dilu_min_gap_m + lengths / 2.0 + max(0.0, dynamic)
+
+    def conflicting_changer(self, lane_index: LaneIndex) -> bool:
+        """True if another vehicle is already changing into ``lane_index`` within a desired gap.
+
+        highway-env only aborts for a rival changer ahead; two vehicles from opposite sides
+        committing to the same spot side by side collide.
+        """
+        for other in self.road.vehicles:
+            target = getattr(other, "target_lane_index", None)
+            if other is self or target is None or other.lane_index == target:
+                continue
+            if target[2] != lane_index[2] or lane_kind(self.road, target) != lane_kind(self.road, lane_index):
+                continue
+            if abs(float(other.position[0]) - float(self.position[0])) < self.desired_gap(self, other):
+                return True
+        return False
+
+    def overlaps_in(self, lane_index: LaneIndex) -> bool:
+        """True if the nearest vehicle ahead or behind in ``lane_index`` is closer than the jam gap."""
+        lane = self.road.network.get_lane(lane_index)
+        own_s = lane.local_coordinates(self.position)[0]
+        for other in self.road.neighbour_vehicles(self, lane_index):
+            if other is None:
+                continue
+            centre = abs(lane.local_coordinates(other.position)[0] - own_s)
+            bumper = centre - (self.LENGTH + getattr(other, "LENGTH", 5.0)) / 2.0
+            if bumper < self.dilu_min_gap_m:
+                return True
+        return False
 
     def preparing_exit(self) -> bool:
         if self.dilu_exit_x_m is None:
@@ -111,6 +151,8 @@ class ProfiledIDMVehicle(IDMVehicle):
         target_kind = lane_kind(self.road, lane_index)
         exiting = self.preparing_exit()
         if target_kind in _FORBIDDEN_TARGET_KINDS or (target_kind == "deceleration" and not exiting):
+            return False
+        if self.overlaps_in(lane_index) or self.conflicting_changer(lane_index):
             return False
         direction = 1.0 if lane_index[2] > self.lane_index[2] else -1.0
         new_preceding, new_following = self.road.neighbour_vehicles(self, lane_index)
@@ -143,6 +185,8 @@ class MandatoryMergeVehicle(ProfiledIDMVehicle):
                 # Gain is ignored, but both MOBIL safety terms apply (as in highway-env's
                 # route-driven branch): the new follower's imposed braking and our own
                 # braking behind the new leader.
+                if self.overlaps_in(lane_index) or self.conflicting_changer(lane_index):
+                    return False
                 new_preceding, new_following = self.road.neighbour_vehicles(self, lane_index)
                 imposed = self.acceleration(ego_vehicle=new_following, front_vehicle=self)
                 own = self.acceleration(ego_vehicle=self, front_vehicle=new_preceding)
