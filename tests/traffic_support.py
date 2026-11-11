@@ -119,6 +119,46 @@ def v3_case(
     }
 
 
+def place_default_idm(env: gym.Env, *, lane_from_left: int, x_m: float, speed_mps: float, target_speed_mps: float):
+    """Plain highway-env IDMVehicle (default parameters, no lane changes) on a main lane."""
+    from highway_env.vehicle.behavior import IDMVehicle
+
+    from dilu.traffic.road_builder import locate_lane
+
+    road = env.unwrapped.road
+    index, local = locate_lane(road, kind="main", x_m=x_m, lane_from_left=lane_from_left)
+    lane = road.network.get_lane(index)
+    vehicle = IDMVehicle(
+        road,
+        lane.position(local, 0.0),
+        heading=lane.heading_at(local),
+        speed=speed_mps,
+        target_lane_index=index,
+        target_speed=target_speed_mps,
+        enable_lane_change=False,
+    )
+    vehicle.check_collisions = True
+    road.vehicles.append(vehicle)
+    return vehicle
+
+
+def stepper_with(*, ego_lane_from_left: int, ego_x_m: float, ego_speed_mps: float, npcs=()):
+    """Stepper on a plain 3-lane, 3000 m v3 road without background traffic, plus hand-placed NPCs."""
+    from dilu.traffic.stepper import CaseStepper
+
+    case = v3_case(
+        density=0.0,
+        ramp_flow=0.0,
+        exit_share=0.0,
+        ego={"lane_kind": "main", "lane_from_left": ego_lane_from_left, "x_m": ego_x_m, "speed_mps": ego_speed_mps},
+        road={"lanes": 3, "length_m": 3000.0, "on_ramps": [], "off_ramps": []},
+    )
+    stepper = CaseStepper.start(case, env_config_map=V3_ENV_MAP)
+    for npc in npcs:
+        place_default_idm(stepper.env, **npc)
+    return stepper
+
+
 def make_env(case: dict[str, Any], render_mode: str | None = None) -> gym.Env:
     env = gym.make("highway-fast-v0", render_mode=render_mode)
     env.unwrapped.configure(copy.deepcopy(V3_ENV_MAP["highway-fast-v0"]))
