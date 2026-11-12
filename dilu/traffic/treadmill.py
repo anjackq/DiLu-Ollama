@@ -17,7 +17,7 @@ from highway_env.road.road import Road
 
 from .profiles import DriverProfile, IdmParams, ParameterSet, sample_profile
 from .road_builder import LANE_WIDTH_M, RoadSpec, lane_kind, locate_lane
-from .vehicles import MandatoryMergeVehicle, ProfiledIDMVehicle
+from .vehicles import EXIT_PREPARE_PER_LANE_M, MandatoryMergeVehicle, ProfiledIDMVehicle, exit_lane_changes
 
 logger = logging.getLogger(__name__)
 
@@ -372,7 +372,10 @@ class Treadmill:
 
     def _add(self, road: Road, lane: int, x: float, speed: float, profile: DriverProfile) -> None:
         index, local = locate_lane(road, kind="main", x_m=x, lane_from_left=lane)
-        vehicle = ProfiledIDMVehicle.from_profile(road, index, local, speed, profile, exit_x_m=self._exit_for(x))
+        exit_x = self._exit_for(x)  # drawn regardless, so the random stream does not depend on the lane
+        if exit_x is not None and exit_x - x < EXIT_PREPARE_PER_LANE_M * exit_lane_changes(road, lane):
+            exit_x = None  # the exit cannot be reached from this lane: a through vehicle, not a missed exit
+        vehicle = ProfiledIDMVehicle.from_profile(road, index, local, speed, profile, exit_x_m=exit_x)
         road.vehicles.append(vehicle)
 
 

@@ -121,3 +121,35 @@ def test_a_merger_waiting_at_the_lane_end_never_reverses_or_drifts() -> None:
         advance(road, 0.2)
         min_speed = min(min_speed, float(m.speed))
     assert min_speed >= 0.0 and abs(float(m.position[1]) - y0) < 0.3 and not m.crashed
+
+
+def _exit_vehicle(lane_from_left: int, x_m: float) -> ProfiledIDMVehicle:
+    road = build_road(RoadSpec(3, 3000.0, off_ramps=(OffRamp(1500.0, 150.0),)), np.random.default_rng(0))
+    lane, local = locate_lane(road, kind="main", x_m=x_m, lane_from_left=lane_from_left)
+    v = ProfiledIDMVehicle.from_profile(road, lane, local, 25.0, normal_profile(), exit_x_m=1500.0)
+    road.vehicles.append(v)
+    return v
+
+
+def test_exit_preparation_scales_with_the_lanes_to_cross() -> None:
+    # Spec: the rightward incentive grows as the exit approaches; 400 m per lane change
+    # (lane 0 of 3 crosses 2 main lanes + the deceleration lane: 1200 m; lane 2 crosses 1: 400 m)
+    from dilu.traffic.vehicles import EXIT_PREPARE_PER_LANE_M
+
+    assert EXIT_PREPARE_PER_LANE_M == 400.0
+    assert _exit_vehicle(0, 1500.0 - 1100.0).preparing_exit()
+    assert not _exit_vehicle(2, 1500.0 - 1100.0).preparing_exit()
+    assert _exit_vehicle(2, 1500.0 - 350.0).preparing_exit()
+
+
+def test_exit_urgency_raises_the_accepted_imposed_braking() -> None:
+    from dilu.traffic.vehicles import EXIT_URGENCY_EXTRA_MPS2
+
+    far = _exit_vehicle(2, 1500.0 - 400.0)  # preparation starts here: no urgency yet
+    base = far.LANE_CHANGE_MAX_BRAKING_IMPOSED
+    assert far.exit_braking_limit() == base
+    late = _exit_vehicle(2, 1500.0 + 149.0)  # end of the deceleration lane
+    assert abs(late.exit_braking_limit() - (base + EXIT_URGENCY_EXTRA_MPS2 * (549.0 / 550.0))) < 1e-9
+    through = _exit_vehicle(2, 500.0)
+    through.dilu_exit_x_m = None
+    assert through.exit_braking_limit() == base

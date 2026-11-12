@@ -14,13 +14,23 @@ from .road_builder import LaneIndex, lane_kind, remaining_length_m
 
 logger = logging.getLogger(__name__)
 
-EXIT_PREPARE_M = 400.0
+# Exit preparation (spec 5: "a rightward incentive that grows as the exit approaches"; C7 calibrates it):
+# it starts 400 m per lane change before the exit, and the braking an exiting vehicle may impose on
+# its new follower rises linearly by up to 2 m/s^2 towards the end of the deceleration lane.
+EXIT_PREPARE_PER_LANE_M = 400.0
+EXIT_URGENCY_EXTRA_MPS2 = 2.0
 _FORBIDDEN_TARGET_KINDS = ("acceleration", "ramp", "exit")
 
 
 def _through_destination(road: Road) -> str | None:
     edges = getattr(road, "dilu_main_edges", None)
     return edges[-1][1] if edges else None
+
+
+def exit_lane_changes(road: Road, lane_from_left: int) -> int:
+    """Lane changes from main lane ``lane_from_left`` onto the deceleration lane."""
+    lanes = int(getattr(getattr(road, "dilu_road_spec", None), "lanes", lane_from_left + 1))
+    return max(0, lanes - 1 - int(lane_from_left)) + 1
 
 
 def _off_ramp_for(road: Road, exit_x_m: float) -> tuple[int, float] | None:
@@ -128,12 +138,27 @@ class ProfiledIDMVehicle(IDMVehicle):
                 return True
         return False
 
-    def preparing_exit(self) -> bool:
+    def _exit_window(self) -> tuple[float, float] | None:
         if self.dilu_exit_x_m is None:
-            return False
+            return None
         ramp = _off_ramp_for(self.road, self.dilu_exit_x_m)
         end_x = ramp[1] if ramp else self.dilu_exit_x_m
-        return self.dilu_exit_x_m - EXIT_PREPARE_M <= float(self.position[0]) <= end_x
+        changes = exit_lane_changes(self.road, self.lane_index[2]) if lane_kind(self.road, self.lane_index) == "main" else 1
+        return self.dilu_exit_x_m - EXIT_PREPARE_PER_LANE_M * changes, end_x
+
+    def preparing_exit(self) -> bool:
+        window = self._exit_window()
+        return window is not None and window[0] <= float(self.position[0]) <= window[1]
+
+    def exit_braking_limit(self) -> float:
+        """Braking this vehicle may impose on its new follower: the MOBIL limit, raised linearly by
+        up to ``EXIT_URGENCY_EXTRA_MPS2`` across the exit-preparation window."""
+        base = float(self.LANE_CHANGE_MAX_BRAKING_IMPOSED)
+        if not self.preparing_exit():
+            return base
+        start, end = self._exit_window()
+        urgency = (float(self.position[0]) - start) / max(end - start, 1.0)
+        return base + EXIT_URGENCY_EXTRA_MPS2 * min(1.0, max(0.0, urgency))
 
     def act(self, action: Any = None) -> None:
         if (
@@ -167,11 +192,12 @@ class ProfiledIDMVehicle(IDMVehicle):
         new_preceding, new_following = self.road.neighbour_vehicles(self, lane_index)
         new_following_a = self.acceleration(ego_vehicle=new_following, front_vehicle=new_preceding)
         new_following_pred_a = self.acceleration(ego_vehicle=new_following, front_vehicle=self)
-        if new_following_pred_a < -self.LANE_CHANGE_MAX_BRAKING_IMPOSED:
+        limit = self.exit_braking_limit() if exiting else self.LANE_CHANGE_MAX_BRAKING_IMPOSED
+        if new_following_pred_a < -limit:
             return False
         self_pred_a = self.acceleration(ego_vehicle=self, front_vehicle=new_preceding)
         if exiting:
-            return direction > 0 and self_pred_a >= -self.LANE_CHANGE_MAX_BRAKING_IMPOSED
+            return direction > 0 and self_pred_a >= -limit
         old_preceding, old_following = self.road.neighbour_vehicles(self)
         self_a = self.acceleration(ego_vehicle=self, front_vehicle=old_preceding)
         old_following_a = self.acceleration(ego_vehicle=old_following, front_vehicle=self)
@@ -204,4 +230,10 @@ class MandatoryMergeVehicle(ProfiledIDMVehicle):
         return super().mobil(lane_index)
 
 
-__all__ = ["EXIT_PREPARE_M", "MandatoryMergeVehicle", "ProfiledIDMVehicle"]
+__all__ = [
+    "EXIT_PREPARE_PER_LANE_M",
+    "EXIT_URGENCY_EXTRA_MPS2",
+    "MandatoryMergeVehicle",
+    "ProfiledIDMVehicle",
+    "exit_lane_changes",
+]

@@ -222,3 +222,16 @@ def test_no_vehicle_spawns_on_or_just_behind_lane_drop_obstacles() -> None:
             advance(road, 1.0)
             treadmill.update(road, ego, 1.0)
         assert not any(v.crashed for v in road.vehicles), seed
+
+
+def test_exit_intent_only_when_the_exit_is_reachable_from_the_spawn_lane() -> None:
+    # exit at 1200 m: from x = 700 the right lane (400 m needed) can make it, the left lane
+    # (1200 m needed) cannot -- such a vehicle is through traffic, not a guaranteed missed exit
+    road, ego, _ = scene(density=0.0, ego_x=600.0, off_ramp=True)
+    spec = road.dilu_road_spec
+    config = TreadmillConfig(density_veh_per_km_per_lane=0.0, exit_share=1.0)
+    tm = Treadmill(config, fallback_parameter_set(), spec, np.random.default_rng(0))
+    tm._add(road, 0, 700.0, 25.0, normal_profile())
+    tm._add(road, 2, 700.0, 25.0, normal_profile())
+    left, right = road.vehicles[-2:]
+    assert left.dilu_exit_x_m is None and right.dilu_exit_x_m == 1200.0
