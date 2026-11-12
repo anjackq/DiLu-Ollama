@@ -120,7 +120,7 @@ def _rollout(stepper: EpisodeStepper, action: int, available: bool, config: Orac
         before = float(branch.env.unwrapped.vehicle.speed)
         branch.step(action if k == 0 else IDLE)
         ego = branch.env.unwrapped.vehicle
-        if before - float(ego.speed) > config.hard_brake_mps:
+        if k > 0 and before - float(ego.speed) > config.hard_brake_mps:  # step 0 is the commanded action
             hard_brakes += 1
         min_ttc = min(min_ttc, _target_lane_ttc(branch.env))
         if ego.crashed or branch.terminal:

@@ -85,3 +85,39 @@ def test_exiting_vehicle_takes_the_off_ramp() -> None:
     road.vehicles.append(v)
     advance(road, 40.0)
     assert lane_kind(road, v.lane_index) == "exit"
+
+
+def test_follower_sees_a_stopped_leader_across_a_segment_boundary() -> None:
+    # Review C1: main lanes are split into segments at every ramp boundary and highway-env's
+    # neighbour_vehicles only looks 5 m past a segment end, so the follower saw the stopped car
+    # 22.8 m ahead and crashed.
+    road = build_road(SPEC_WITH_RAMP, np.random.default_rng(0))  # boundary at x = 500
+    lane, local = locate_lane(road, kind="main", x_m=530.0, lane_from_left=1)
+    stopped = ProfiledIDMVehicle.from_profile(road, lane, local, 0.0, normal_profile(v0_mps=0.01))
+    lane, local = locate_lane(road, kind="main", x_m=380.0, lane_from_left=1)
+    follower = ProfiledIDMVehicle.from_profile(road, lane, local, 25.0, normal_profile(v0_mps=25.0))
+    follower.enable_lane_change = False
+    road.vehicles += [stopped, follower]
+    assert road.neighbour_vehicles(follower)[0] is stopped
+    advance(road, 15.0)
+    assert not follower.crashed and not stopped.crashed
+
+
+def test_a_merger_waiting_at_the_lane_end_never_reverses_or_drifts() -> None:
+    # Review C1 follow-up: a merger stopped at the acceleration-lane obstacle went to negative
+    # speed (highway-env IDM does not clamp at 0); reversing destabilised its heading and it drifted
+    # sideways into the main lane (crashes at the merge end in 2/10 moderate, 6/10 dense episodes).
+    road = build_road(SPEC_WITH_RAMP, np.random.default_rng(0))
+    for x in range(480, 900, 12):
+        lane, local = locate_lane(road, kind="main", x_m=float(x), lane_from_left=2)
+        v = ProfiledIDMVehicle.from_profile(road, lane, local, 0.0, normal_profile(v0_mps=0.01))
+        v.enable_lane_change = False
+        road.vehicles.append(v)
+    index, local = locate_lane(road, kind="acceleration", x_m=600.0)
+    m = MandatoryMergeVehicle.from_profile(road, index, local, 15.0, normal_profile())
+    road.vehicles.append(m)
+    min_speed, y0 = float("inf"), float(m.position[1])
+    for _ in range(100):
+        advance(road, 0.2)
+        min_speed = min(min_speed, float(m.speed))
+    assert min_speed >= 0.0 and abs(float(m.position[1]) - y0) < 0.3 and not m.crashed

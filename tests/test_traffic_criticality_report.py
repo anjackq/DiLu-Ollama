@@ -51,3 +51,14 @@ def test_each_policy_returns_an_available_action_on_v3_traffic() -> None:
     for name in POLICIES:
         action = policy_action(name, stepper.env, case, 1, np.random.default_rng(0))
         assert action in available_action_ids(stepper.env)
+
+
+def test_idle_is_never_a_correct_deviation() -> None:
+    # Review I1: IDLE unsafe by TTC but collision-free stays within delta on value and was credited.
+    outcomes = tuple(
+        BranchOutcome(a, True, False, 0.5 if a == 1 else 5.0, 100.0, 0.0, 0, 100.0, a != 1) for a in range(5)
+    )
+    label_name, idle_suboptimal = classify(outcomes, 20.0)
+    label = DecisionLabel(0, outcomes, label_name, idle_suboptimal, 0, 100.0)
+    assert idle_suboptimal is True
+    assert summarize_labels([label], chosen=[1])["correct_deviation_rate_on_idle_suboptimal"] == 0.0

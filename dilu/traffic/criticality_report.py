@@ -90,6 +90,13 @@ def _chosen_outcome(label: DecisionLabel, action: int):
     return chosen if chosen is not None and chosen.available else by_action[IDLE]
 
 
+def _correct_deviation(label: DecisionLabel, action: int, delta: float) -> bool:
+    """Chosen action is available, safe and within delta of the best value (IDLE never qualifies
+    on an idle-suboptimal decision: it is either unsafe or more than delta below the best)."""
+    chosen = {o.action: o for o in label.outcomes}.get(action)
+    return bool(chosen is not None and chosen.available and chosen.safe and chosen.value >= label.best_value - delta)
+
+
 def summarize_labels(
     labels: Sequence[DecisionLabel], chosen: Sequence[int], *, deltas: Sequence[float] = (10.0, 20.0, 30.0)
 ) -> dict[str, Any]:
@@ -123,7 +130,7 @@ def summarize_labels(
             sum(_chosen_outcome(l, a).safe for l, a in safety) / len(safety) if safety else None
         ),
         "correct_deviation_rate_on_idle_suboptimal": (
-            sum(_chosen_outcome(l, a).value >= l.best_value - reference for l, a in deviating) / len(deviating)
+            sum(_correct_deviation(l, a, reference) for l, a in deviating) / len(deviating)
             if deviating
             else None
         ),

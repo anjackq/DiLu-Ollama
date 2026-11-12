@@ -147,6 +147,15 @@ class ProfiledIDMVehicle(IDMVehicle):
                 self.dilu_exit_route_planned = True
         super().act(action)
 
+    def step(self, dt: float) -> None:
+        """highway-env lets IDM braking take a stopped vehicle to negative speed; reversing then
+        destabilises the steering controller and the vehicle drifts sideways. Never reverse."""
+        if self.speed <= 0.0 and self.action.get("acceleration", 0.0) < 0.0:
+            self.action["acceleration"] = 0.0
+        super().step(dt)
+        if self.speed < 0.0:
+            self.speed = 0.0
+
     def mobil(self, lane_index: LaneIndex) -> bool:
         target_kind = lane_kind(self.road, lane_index)
         exiting = self.preparing_exit()

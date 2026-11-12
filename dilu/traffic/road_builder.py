@@ -13,12 +13,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from highway_env.road.lane import CircularLane, LineType, SineLane, StraightLane
 from highway_env.road.road import Road, RoadNetwork
-from highway_env.vehicle.objects import Obstacle
+from highway_env.vehicle.objects import Landmark, Obstacle
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +91,37 @@ class RoadSpec:
                 raise ValueError("On-ramp lengths must be positive.")
 
 
+class SegmentedRoad(Road):
+    """Road whose main lanes are split into collinear straight segments.
+
+    highway-env's ``neighbour_vehicles`` filters with ``lane.on_lane`` and therefore cannot
+    see more than 5 m past a segment end, which made IDM, MOBIL and TTC blind at every ramp
+    boundary. On main lanes the search here spans all segments: a vehicle or object belongs
+    to main lane ``i`` if its lateral position is within half a lane width + 1 m (highway-env's
+    on_lane margin) of ``y = i * LANE_WIDTH_M``; ordering is by world x.
+    """
+
+    def neighbour_vehicles(self, vehicle: Any, lane_index: LaneIndex | None = None) -> tuple[Any, Any]:
+        lane_index = lane_index or vehicle.lane_index
+        if not lane_index or getattr(self.network.get_lane(lane_index), "dilu_kind", "main") != "main":
+            return super().neighbour_vehicles(vehicle, lane_index)
+        y = lane_index[2] * LANE_WIDTH_M
+        x = float(vehicle.position[0])
+        front = rear = None
+        s_front = s_rear = None
+        for other in self.vehicles + self.objects:
+            if other is vehicle or isinstance(other, Landmark):
+                continue
+            if abs(float(other.position[1]) - y) > LANE_WIDTH_M / 2.0 + 1.0:
+                continue
+            s = float(other.position[0])
+            if x <= s and (s_front is None or s <= s_front):
+                s_front, front = s, other
+            if s < x and (s_rear is None or s > s_rear):
+                s_rear, rear = s, other
+        return front, rear
+
+
 def main_lane_count_at(spec: RoadSpec, x_m: float) -> int:
     """Main plus auxiliary lanes present at longitudinal position ``x_m``."""
     return spec.lanes + sum(1 for start, end, _ in spec.auxiliary_spans() if start <= x_m < end)
@@ -146,7 +177,7 @@ def build_road(spec: RoadSpec, np_random: np.random.Generator, *, record_history
         exit_lane.dilu_kind = "exit"
         net.add_lane(node_at[x_end], f"x{r}", exit_lane)
 
-    road = Road(network=net, np_random=np_random, record_history=record_history)
+    road = SegmentedRoad(network=net, np_random=np_random, record_history=record_history)
     road.dilu_road_spec = spec
     road.dilu_main_edges = tuple(main_edges)
     for index, kind in aux_lanes:

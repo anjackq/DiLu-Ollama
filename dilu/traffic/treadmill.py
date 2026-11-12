@@ -27,6 +27,7 @@ ROAD_END_DESPAWN_M = 50.0
 SLOT_JITTER = 0.25
 FOLLOWER_BRAKE_MPS2 = 3.0
 MAX_INSERTIONS_PER_LANE = 3
+CLOSURE_APPROACH_M = 100.0
 
 
 _DEFAULT_IDM = IdmParams(v0_mps=25.0, time_headway_s=1.45, min_gap_m=2.85, accel_mps2=1.55, decel_mps2=2.6)
@@ -60,6 +61,16 @@ def _safe_follow_speed(
         if _idm_acceleration(idm, length, float(speed), lead_speed, lead_x - x, lead_len) >= -FOLLOWER_BRAKE_MPS2:
             return float(speed)
     return 0.0
+
+
+def _obstacles_in_lane(road: Road, lane: int) -> list[tuple[float, float]]:
+    """(x, length) of road objects on main lane ``lane`` (lateral within half a width + 1 m)."""
+    y = lane * LANE_WIDTH_M
+    return [
+        (float(o.position[0]), float(getattr(o, "LENGTH", 2.0)))
+        for o in road.objects
+        if abs(float(o.position[1]) - y) <= LANE_WIDTH_M / 2.0 + 1.0
+    ]
 
 
 def _occupies_main_lane(road: Road, vehicle: Any, lane: int) -> bool:
@@ -131,13 +142,19 @@ class Treadmill:
         placed = 0
         for lane in range(self.road_spec.lanes):
             slots = [(k + 0.5 + self.rng.uniform(-SLOT_JITTER, SLOT_JITTER)) * spacing for k in range(n)]
-            items: list[tuple[float, DriverProfile | None]] = [
-                (self._map_slot(u, intervals), self._sample(lane)) for u in slots
+            items: list[tuple[float, Any]] = [
+                (x, profile)
+                for x, profile in ((self._map_slot(u, intervals), self._sample(lane)) for u in slots)
+                if not self._in_closed_zone(lane, x)
             ]
+            items += [(ox, ("obstacle", ol)) for ox, ol in _obstacles_in_lane(road, lane)]
             if lane == ego_lane:
                 items.append((float(ego.position[0]), None))
             leader: tuple[float, float, float] | None = None
             for x, profile in sorted(items, key=lambda item: -item[0]):
+                if isinstance(profile, tuple):  # work-zone obstacle: a stopped leader
+                    leader = (x, profile[1], 0.0)
+                    continue
                 if profile is None:
                     length = float(getattr(ego, "LENGTH", 5.0))
                     ego.speed = _safe_follow_speed(_DEFAULT_IDM, length, float(ego.speed), x, leader)
@@ -186,11 +203,11 @@ class Treadmill:
         behind = (x0 - self.config.window_behind_m, x0 - self.config.insert_behind_m)
         ahead = (x0 + self.config.insert_ahead_m, x0 + self.config.window_ahead_m)
         occupants = [
-            (float(v.position[0]), float(getattr(v, "LENGTH", 5.0)), float(v.speed), _idm_of(v))
+            (float(v.position[0]), float(getattr(v, "LENGTH", 5.0)), float(v.speed), _idm_of(v), False)
             for v in road.vehicles
             if _occupies_main_lane(road, v, lane)
-        ]
-        in_window = [o[2] for o in occupants if behind[0] <= o[0] <= ahead[1]]
+        ] + [(ox, ol, 0.0, _DEFAULT_IDM, True) for ox, ol in _obstacles_in_lane(road, lane)]
+        in_window = [o[2] for o in occupants if not o[4] and behind[0] <= o[0] <= ahead[1]]
         if in_window:
             lane_speed = float(np.mean(in_window))
         else:
@@ -201,7 +218,7 @@ class Treadmill:
         for low, high in zones:
             best: tuple[float, float, float] | None = None
             for x in np.arange(low, high + 1e-6, 10.0):
-                if not 0.0 <= x <= limit:
+                if not 0.0 <= x <= limit or self._in_closed_zone(lane, float(x)):
                     continue
                 speed, margin = self._insertion_margin(float(x), profile, occupants)
                 if margin >= 0.0 and (best is None or margin > best[2]):
@@ -221,14 +238,17 @@ class Treadmill:
         behind = [o for o in occupants if o[0] < x]
         speed, margin = profile.idm.v0_mps, float("inf")
         if ahead:
-            lead_x, lead_len, lead_speed, _ = min(ahead, key=lambda o: o[0])
-            speed = min(speed, lead_speed)
+            lead_x, lead_len, lead_speed, _, lead_is_obstacle = min(ahead, key=lambda o: o[0])
+            if lead_is_obstacle:
+                speed = _safe_follow_speed(profile.idm, profile.length_m, speed, x, (lead_x, lead_len, 0.0))
+            else:
+                speed = min(speed, lead_speed)
             if lead_x - x - (profile.length_m + lead_len) / 2.0 < self.config.min_spawn_gap_m:
                 return speed, float("-inf")
             own = _idm_acceleration(profile.idm, profile.length_m, speed, lead_speed, lead_x - x, lead_len)
             margin = min(margin, own + FOLLOWER_BRAKE_MPS2)
         if behind:
-            fol_x, fol_len, fol_speed, fol_idm = max(behind, key=lambda o: o[0])
+            fol_x, fol_len, fol_speed, fol_idm, _ = max(behind, key=lambda o: o[0])
             if x - fol_x - (profile.length_m + fol_len) / 2.0 < self.config.min_spawn_gap_m:
                 return speed, float("-inf")
             imposed = _idm_acceleration(fol_idm, fol_len, fol_speed, speed, x - fol_x, profile.length_m)
@@ -330,6 +350,14 @@ class Treadmill:
                 return a + u
             u -= b - a
         return intervals[-1][1]
+
+    def _in_closed_zone(self, lane: int, x: float) -> bool:
+        """Closed lane from CLOSURE_APPROACH_M before a lane-drop taper to just past it."""
+        return any(
+            drop.lane_from_left == lane
+            and drop.position_m - CLOSURE_APPROACH_M <= x <= drop.position_m + drop.taper_m + self.config.min_spawn_gap_m
+            for drop in self.road_spec.lane_drops
+        )
 
     def _sample(self, lane: int) -> DriverProfile:
         lane_from_right = self.road_spec.lanes - 1 - lane

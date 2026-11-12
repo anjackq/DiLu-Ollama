@@ -186,3 +186,39 @@ def test_ramp_source_only_spawns_near_the_ramp() -> None:
             spawned += treadmill.update(road, ego, 1.0).spawned
         assert (spawned >= 1) is expect
         assert all(isinstance(v, MandatoryMergeVehicle) for v in road.vehicles if v is not ego)
+
+
+def test_ramped_road_background_traffic_does_not_crash() -> None:
+    # Review C1: segment boundaries at ramps made IDM blind -> NPC crashes in 40-70 % of ramped episodes.
+    for density, seeds in ((10.0, (1, 2, 3)), (18.0, (1, 2, 3)), (30.0, (1, 2))):
+        for seed in seeds:
+            road, ego, treadmill = scene(density=density, ego_x=300.0, seed=seed, off_ramp=True, on_ramp_at=600.0,
+                                         ramp_flow=600.0)
+            treadmill.populate(road, ego)
+            for _ in range(60):
+                advance(road, 1.0)
+                treadmill.update(road, ego, 1.0)
+                assert not any(v.crashed for v in road.vehicles), (density, seed)
+
+
+def test_no_vehicle_spawns_on_or_just_behind_lane_drop_obstacles() -> None:
+    # Review I2: populate and insertion ignored road.objects.
+    from dilu.traffic.road_builder import LaneDrop
+
+    spec = RoadSpec(3, 3000.0, lane_drops=(LaneDrop(400.0, 0),))
+    for seed in (1, 2, 3):
+        road = build_road(spec, np.random.default_rng(seed))
+        lane, local = locate_lane(road, kind="main", x_m=300.0, lane_from_left=1)
+        ego = ProfiledIDMVehicle.from_profile(road, lane, local, 25.0, normal_profile(v0_mps=25.0))
+        road.vehicles.append(ego)
+        treadmill = Treadmill(TreadmillConfig(density_veh_per_km_per_lane=18.0), fallback_parameter_set(), spec,
+                              np.random.default_rng(seed))
+        treadmill.populate(road, ego)
+        for obstacle in road.objects:
+            for v in road.vehicles:
+                if abs(v.position[1] - obstacle.position[1]) < 2.0:
+                    assert abs(v.position[0] - obstacle.position[0]) - (v.LENGTH + obstacle.LENGTH) / 2 >= 10.0
+        for _ in range(10):
+            advance(road, 1.0)
+            treadmill.update(road, ego, 1.0)
+        assert not any(v.crashed for v in road.vehicles), seed

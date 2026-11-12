@@ -61,3 +61,9 @@ def test_terminal_state_is_not_branched() -> None:
 def test_label_episode_labels_each_executed_decision() -> None:
     labels = label_episode(stepper_with(ego_lane_from_left=1, ego_x_m=100.0, ego_speed_mps=25.0), [1, 1, 1])
     assert [label.step_idx for label in labels] == [0, 1, 2]
+
+
+def test_a_commanded_slower_is_not_a_hard_brake() -> None:
+    # Review I3: highway-env's speed controller drops 4.34 m/s in the first second of SLOWER.
+    label = label_decision(stepper_with(ego_lane_from_left=1, ego_x_m=100.0, ego_speed_mps=25.0))
+    assert {b.action: b.hard_brakes for b in label.outcomes}[4] == 0
