@@ -17,6 +17,7 @@ import gymnasium as gym
 
 from .profiles import DriverProfile, IdmParams, MobilParams
 from .road_builder import lane_kind
+from .scenario_v3 import motif_statuses
 from .stepper import EpisodeStepper, available_action_ids
 from .vehicles import ProfiledIDMVehicle
 
@@ -116,6 +117,7 @@ def _rollout(stepper: EpisodeStepper, action: int, available: bool, config: Orac
     x0 = float(u.vehicle.position[0])
     steps = max(1, int(round(config.horizon_s * float(u.config.get("policy_frequency", 1)))))
     min_ttc, hard_brakes = float("inf"), 0
+    satisfied_at_start = [s.satisfied for s in motif_statuses(branch.env)]
     for k in range(steps):
         before = float(branch.env.unwrapped.vehicle.speed)
         branch.step(action if k == 0 else IDLE)
@@ -129,7 +131,9 @@ def _rollout(stepper: EpisodeStepper, action: int, available: bool, config: Orac
             continuation(branch.env)
     ego = branch.env.unwrapped.vehicle
     collision = bool(ego.crashed)
-    task = 1.0 if start_kind in ("ramp", "acceleration") and lane_kind(u.road, ego.lane_index) == "main" else 0.0
+    merged = start_kind in ("ramp", "acceleration") and lane_kind(u.road, ego.lane_index) == "main"
+    reached = sum(s.satisfied and not before for s, before in zip(motif_statuses(branch.env), satisfied_at_start))
+    task = float(merged) + float(reached)
     progress = float(ego.position[0]) - x0
     value = -config.w_collision * collision + progress + config.w_task * task - config.w_hard_brake * hard_brakes
     safe = (not collision) and min_ttc >= config.min_ttc_safe_s

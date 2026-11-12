@@ -88,6 +88,7 @@ def v3_case(
     truck_share: float = 0.12,
     case_id: str = "v3_test",
     time_limit_sec: float = 60,
+    motifs: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     return {
         "case_id": case_id,
@@ -114,7 +115,7 @@ def v3_case(
                 "ramp_flow_veh_per_h": ramp_flow,
                 "exit_share": exit_share,
             },
-            "motifs": [],
+            "motifs": list(motifs or []),
         },
     }
 

@@ -12,11 +12,12 @@ from __future__ import annotations
 import dataclasses
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import numpy as np
 
+from .motifs import Motif, MotifStatus, build_motif
 from .profiles import PARAMETER_SETS, parameter_set_sha256
 from .road_builder import LaneDrop, OffRamp, OnRamp, RoadSpec, build_road, locate_lane
 from .treadmill import Treadmill, TreadmillConfig
@@ -80,6 +81,17 @@ class TrafficV3State:
     treadmill: Treadmill
     parameter_set: str
     parameter_set_sha256: str
+    motifs: list[Motif] = field(default_factory=list)
+
+
+def motif_statuses(env: Any) -> list[MotifStatus]:
+    """Objective status of every installed motif (empty for a non-v3 episode)."""
+    state = getattr(env.unwrapped, "dilu_traffic_v3", None)
+    return [] if state is None else [m.status(env) for m in state.motifs]
+
+
+def _status_dicts(env: Any) -> list[dict[str, Any]]:
+    return [dataclasses.asdict(status) for status in motif_statuses(env)]
 
 
 def is_v3_case(case: Mapping[str, Any] | None) -> bool:
@@ -132,6 +144,12 @@ def install_traffic_v3(env: Any, case: Mapping[str, Any]) -> dict[str, Any]:
         ego.speed_index = max(0, index)
         ego.target_speed = ego.index_to_speed(ego.speed_index)
     u.dilu_traffic_v3 = TrafficV3State(spec, treadmill, params.name, parameter_set_sha256(params))
+    # Motifs draw from their own stream so adding one never changes the background traffic.
+    motif_rng = np.random.default_rng([spec.traffic.traffic_seed, 1])
+    for motif_spec in spec.motifs:
+        motif = build_motif(motif_spec)
+        motif.install(env, motif_rng)
+        u.dilu_traffic_v3.motifs.append(motif)
     return {
         "benchmark_scenario_spec_applied": True,
         "scenario_schema": SCHEMA_V3,
@@ -141,6 +159,7 @@ def install_traffic_v3(env: Any, case: Mapping[str, Any]) -> dict[str, Any]:
             "npc_count": npc_count,
             "road": dataclasses.asdict(spec.road),
         },
+        "motif_status": _status_dicts(env),
     }
 
 
@@ -149,11 +168,14 @@ def step_traffic_v3(env: Any, case: Mapping[str, Any], *, step_idx: int) -> dict
     state: TrafficV3State = u.dilu_traffic_v3
     dt_s = 1.0 / float(u.config.get("policy_frequency", 1))
     events = state.treadmill.update(u.road, u.vehicle, dt_s)
+    for motif in state.motifs:
+        motif.update(env, step_idx)
     return {
         "benchmark_events_applied": False,
         "benchmark_event_step": int(step_idx),
         "benchmark_events": [],
         "traffic_v3_step": dataclasses.asdict(events),
+        "motif_status": _status_dicts(env),
     }
 
 
@@ -165,5 +187,6 @@ __all__ = [
     "TrafficV3State",
     "install_traffic_v3",
     "is_v3_case",
+    "motif_statuses",
     "step_traffic_v3",
 ]
