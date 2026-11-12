@@ -15,13 +15,14 @@ from typing import Any, Protocol
 import numpy as np
 from highway_env.road.road import Road
 
-from ..profiles import DriverProfile
+from ..profiles import DriverProfile, IdmParams, MobilParams
 from ..road_builder import lane_kind, locate_lane, main_lane_count_at
 from ..vehicles import ProfiledIDMVehicle
 
 logger = logging.getLogger(__name__)
 
 PLACEMENT_BUBBLE_M = 15.0
+HARD_BRAKE_MPS = 4.0  # ego speed drop per decision counted as a hard brake (= OracleConfig.hard_brake_mps)
 _SAME_LANE_LATERAL_M = 3.0
 
 
@@ -50,9 +51,14 @@ class ScriptedActor(ProfiledIDMVehicle):
     ``forced_target_lane``: main-lane number (0 = leftmost) to steer into, bypassing MOBIL; it
     is re-expressed on the current road edge each step, so it survives segment boundaries,
     and is cleared once the actor is in that lane. ``accel_override``: replaces the IDM
-    acceleration until the speed drops to ``speed_floor``, then clears itself (one-shot).
+    acceleration, except that a braking IDM command (a vehicle ahead) is never weakened:
+    ``a = override if a_idm >= 0 else min(a_idm, override)``. It clears itself once the
+    speed drops to ``speed_floor`` (one-shot; a negative floor keeps it until replaced).
     """
 
+    # highway-env clips IDM accelerations at 6 m/s^2; the spec's hard-brake range reaches 8 m/s^2
+    # (an emergency stop on dry asphalt), so scripted actors may brake up to 9 m/s^2.
+    ACC_MAX = 9.0
     forced_target_lane: int | None = None
     accel_override: float | None = None
     speed_floor: float = 0.0
@@ -83,7 +89,40 @@ class ScriptedActor(ProfiledIDMVehicle):
         if self.speed <= self.speed_floor:
             self.accel_override = None
             return
-        self.action["acceleration"] = float(np.clip(self.accel_override, -self.ACC_MAX, self.ACC_MAX))
+        idm = float(self.action.get("acceleration", 0.0))
+        accel = self.accel_override if idm >= 0.0 else min(idm, self.accel_override)
+        self.action["acceleration"] = float(np.clip(accel, -self.ACC_MAX, self.ACC_MAX))
+
+
+def actor_profile(v0_mps: float, *, vehicle_class: str = "car") -> DriverProfile:
+    """Scripted-actor profile: middle of the "normal" car / truck driver ranges (spec 4.2), no keep-right."""
+    if vehicle_class == "truck":
+        idm = IdmParams(v0_mps=v0_mps, time_headway_s=1.85, min_gap_m=2.5, accel_mps2=0.9, decel_mps2=2.0)
+        length = 12.0
+    else:
+        idm = IdmParams(v0_mps=v0_mps, time_headway_s=1.45, min_gap_m=2.85, accel_mps2=1.55, decel_mps2=2.6)
+        length = 5.0
+    mobil = MobilParams(politeness=0.25, threshold_mps2=0.2, safe_decel_mps2=3.0, keep_right_bias_mps2=0.0)
+    return DriverProfile(vehicle_class=vehicle_class, length_m=length, driver_type="scripted", idm=idm, mobil=mobil)
+
+
+def front_ttc(env: Any) -> float:
+    """Time to collision of the ego with its leader in its own lane (inf if not closing)."""
+    u = env.unwrapped
+    ego = u.vehicle
+    leader, _ = u.road.neighbour_vehicles(ego, ego.lane_index)
+    if leader is None:
+        return float("inf")
+    gap = float(leader.position[0] - ego.position[0]) - (getattr(ego, "LENGTH", 5.0) + getattr(leader, "LENGTH", 5.0)) / 2.0
+    if gap <= 0.0:
+        return 0.0
+    closing = float(ego.speed - leader.speed)
+    return gap / closing if closing > 0.0 else float("inf")
+
+
+def bumper_gap(rear: Any, front: Any) -> float:
+    """Longitudinal bumper-to-bumper gap from ``rear`` to ``front`` (negative if overlapping or behind)."""
+    return float(front.position[0] - rear.position[0]) - (getattr(rear, "LENGTH", 5.0) + getattr(front, "LENGTH", 5.0)) / 2.0
 
 
 def _main_lane_of(vehicle: Any) -> float:
@@ -131,4 +170,14 @@ def place_actor(
     return actor
 
 
-__all__ = ["PLACEMENT_BUBBLE_M", "Motif", "MotifStatus", "ScriptedActor", "place_actor"]
+__all__ = [
+    "HARD_BRAKE_MPS",
+    "PLACEMENT_BUBBLE_M",
+    "Motif",
+    "MotifStatus",
+    "ScriptedActor",
+    "actor_profile",
+    "bumper_gap",
+    "front_ttc",
+    "place_actor",
+]

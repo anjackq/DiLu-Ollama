@@ -165,3 +165,29 @@ def make_env(case: dict[str, Any], render_mode: str | None = None) -> gym.Env:
     env.unwrapped.configure(copy.deepcopy(V3_ENV_MAP["highway-fast-v0"]))
     env.reset(seed=int(case["seed"]))
     return env
+
+
+def motif_stepper(
+    motifs: list[dict[str, Any]],
+    *,
+    ego: dict[str, Any] | None = None,
+    road: dict[str, Any] | None = None,
+    density: float = 0.0,
+    ramp_flow: float = 0.0,
+    time_limit_sec: float = 60,
+    traffic_seed: int = 11,
+):
+    """Stepper on a v3 case with the given motifs (default: plain 3-lane 3000 m road, no traffic)."""
+    from dilu.traffic.stepper import CaseStepper
+
+    case = v3_case(
+        density=density,
+        ramp_flow=ramp_flow,
+        exit_share=0.0,
+        traffic_seed=traffic_seed,
+        ego=ego or {"lane_kind": "main", "lane_from_left": 1, "x_m": 100.0, "speed_mps": 25.0},
+        road=road or {"lanes": 3, "length_m": 3000.0, "on_ramps": [], "off_ramps": []},
+        motifs=motifs,
+        time_limit_sec=time_limit_sec,
+    )
+    return CaseStepper.start(case, env_config_map=V3_ENV_MAP)
