@@ -49,7 +49,7 @@ def test_each_policy_returns_an_available_action_on_v3_traffic() -> None:
     case = background_case(band="moderate", traffic_seed=1)
     stepper = CaseStepper.start(case, env_config_map=V3_ENV_MAP)
     for name in POLICIES:
-        action = policy_action(name, stepper.env, case, 1, np.random.default_rng(0))
+        action = policy_action(name, stepper.env, case, 1, np.random.default_rng(0), stepper=stepper)
         assert action in available_action_ids(stepper.env)
 
 
@@ -62,3 +62,26 @@ def test_idle_is_never_a_correct_deviation() -> None:
     label = DecisionLabel(0, outcomes, label_name, idle_suboptimal, 0, 100.0)
     assert idle_suboptimal is True
     assert summarize_labels([label], chosen=[1])["correct_deviation_rate_on_idle_suboptimal"] == 0.0
+
+
+def test_oracle_policy_picks_the_best_action() -> None:
+    from tests.traffic_support import stepper_with
+
+    s = stepper_with(
+        ego_lane_from_left=2,
+        ego_x_m=100.0,
+        ego_speed_mps=25.0,
+        npcs=[dict(lane_from_left=2, x_m=125.0, speed_mps=10.0, target_speed_mps=0.0)],
+    )
+    assert "oracle" in POLICIES
+    action = policy_action("oracle", s.env, {}, 1, np.random.default_rng(0), stepper=s)
+    assert action == 0
+
+
+def test_custom_density_band_names_resolve() -> None:
+    from dilu.traffic.criticality_report import band_density
+
+    assert band_density("moderate") == 18.5
+    assert band_density("d22.5") == 22.5
+    case = background_case(band="d25", traffic_seed=3)
+    assert case["scenario_spec"]["traffic"]["density_veh_per_km_per_lane"] == 25.0

@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from dilu.traffic.criticality_report import BANDS, POLICIES, run_job, summarize_labels  # noqa: E402
+from dilu.traffic.criticality_report import BANDS, POLICIES, band_density, run_job, summarize_labels  # noqa: E402
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -23,6 +23,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seeds", type=int, default=10)
     parser.add_argument("--processes", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     parser.add_argument("--out", type=Path, default=Path("results/traffic_v3_phase0a"))
+    parser.add_argument("--densities", type=float, nargs="*", help="ad-hoc densities (veh/km/lane) instead of the bands")
+    parser.add_argument("--policies", nargs="*", choices=POLICIES, default=list(POLICIES))
     return parser
 
 
@@ -32,20 +34,22 @@ def _fmt(value: object) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    jobs = [(band, seed, policy) for band in BANDS for seed in range(1, args.seeds + 1) for policy in POLICIES]
+    bands = [f"d{d:g}" for d in args.densities] if args.densities else list(BANDS)
+    policies = list(args.policies)
+    jobs = [(band, seed, policy) for band in bands for seed in range(1, args.seeds + 1) for policy in policies]
     started = time.time()
     with Pool(args.processes) as pool:
         results = pool.map(run_job, jobs, chunksize=1)
     cells = []
-    for band in BANDS:
-        for policy in POLICIES:
+    for band in bands:
+        for policy in policies:
             cell = [r for r in results if r["band"] == band and r["policy"] == policy]
             labels = [label for r in cell for label in r["labels"]]
             chosen = [action for r in cell for action in r["chosen"]]
             cells.append(
                 {
                     "band": band,
-                    "density_veh_per_km_per_lane": BANDS[band],
+                    "density_veh_per_km_per_lane": band_density(band),
                     "policy": policy,
                     "episodes": len(cell),
                     "crash_rate": sum(r["crashed"] for r in cell) / len(cell),

@@ -26,7 +26,8 @@ from .stepper import CaseStepper, available_action_ids
 logger = logging.getLogger(__name__)
 
 BANDS = {"sparse": 10.0, "moderate": 18.5, "dense": 30.0}
-POLICIES = ("idle", "random", "keep_lane_cruise", "idm_mobil")
+# "oracle" is appended last so the per-policy rng seeds of the other policies stay unchanged.
+POLICIES = ("idle", "random", "keep_lane_cruise", "idm_mobil", "oracle")
 LABELS = ("terminal", "unavoidable", "safety_critical", "efficiency_critical", "free")
 ENV_CONFIG_MAP = {
     "highway-fast-v0": {
@@ -39,6 +40,15 @@ ENV_CONFIG_MAP = {
     }
 }
 _RUNTIME_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "iclr2027" / "minimal_factorial_runtime.yaml"
+
+
+def band_density(band: str) -> float:
+    """Density of a named band, or of an ad-hoc band spelled ``d<density>`` (e.g. ``d22.5``)."""
+    if band in BANDS:
+        return BANDS[band]
+    if band.startswith("d"):
+        return float(band[1:])
+    raise KeyError(f"unknown density band: {band!r}")
 
 
 def background_case(*, band: str, traffic_seed: int) -> dict[str, Any]:
@@ -61,7 +71,7 @@ def background_case(*, band: str, traffic_seed: int) -> dict[str, Any]:
             "traffic": {
                 "parameter_set": "fallback_textbook_v1",
                 "traffic_seed": traffic_seed,
-                "density_veh_per_km_per_lane": BANDS[band],
+                "density_veh_per_km_per_lane": band_density(band),
                 "truck_share": 0.12,
                 "ramp_flow_veh_per_h": 600.0,
                 "exit_share": 0.2,
@@ -76,7 +86,24 @@ def _baseline(name: str) -> BaselinePolicy:
     return BaselinePolicy(name, load_runtime_config(str(_RUNTIME_CONFIG)))
 
 
-def policy_action(name: str, env: gym.Env, case: Mapping[str, Any], step_idx: int, rng: np.random.Generator) -> int:
+def policy_action(
+    name: str,
+    env: gym.Env,
+    case: Mapping[str, Any],
+    step_idx: int,
+    rng: np.random.Generator,
+    *,
+    stepper: CaseStepper | None = None,
+    label: DecisionLabel | None = None,
+) -> int:
+    """Action of a reference policy. ``oracle`` takes the best branch of ``label`` (computed from
+    ``stepper`` when not given); a terminal state without a best branch falls back to IDLE."""
+    if name == "oracle":
+        if label is None:
+            if stepper is None:
+                raise ValueError("the oracle policy needs the stepper or a precomputed label")
+            label = label_decision(stepper, OracleConfig())
+        return IDLE if label.best_action is None else int(label.best_action)
     if name == "idle":
         return IDLE
     if name == "random":
@@ -148,8 +175,9 @@ def run_job(job: tuple[str, int, str]) -> dict[str, Any]:
     chosen: list[int] = []
     config = OracleConfig()
     while not stepper.terminal:
-        labels.append(label_decision(stepper, config))
-        action = policy_action(policy, stepper.env, case, stepper.step_idx + 1, rng)
+        label = label_decision(stepper, config)
+        labels.append(label)
+        action = policy_action(policy, stepper.env, case, stepper.step_idx + 1, rng, label=label)
         chosen.append(action)
         stepper.step(action)
     return {
@@ -168,6 +196,7 @@ __all__ = [
     "ENV_CONFIG_MAP",
     "POLICIES",
     "background_case",
+    "band_density",
     "policy_action",
     "run_job",
     "summarize_labels",
