@@ -61,7 +61,8 @@ class HardBrakeLeader:
                 self.trigger_step = step_idx
                 self.actor.target_speed = self.v_end_mps
                 self.actor.speed_floor = self.v_end_mps
-                self.actor.ACC_MAX = max(float(self.actor.ACC_MAX), abs(self.decel_mps2) + 1.0)
+                # the scripted deceleration is also the cap: the leader's own IDM (target v_end) saturates
+                self.actor.ACC_MAX = max(float(self.actor.ACC_MAX), abs(self.decel_mps2))
                 self.actor.accel_override = -abs(self.decel_mps2)
             return
         self.min_ttc_s = min(self.min_ttc_s, front_ttc(env))

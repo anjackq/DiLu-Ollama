@@ -94,3 +94,17 @@ def test_stop_and_go_wave_around_a_low_mean_nearly_stops() -> None:
         s.step(4)
         speeds.append(float(leader.speed))
     assert min(speeds) <= 3.0 and max(speeds) >= 14.0
+
+
+def test_hard_brake_leader_never_brakes_harder_than_its_decel() -> None:
+    # Regression: target_speed = v_end made the leader's own IDM command saturate at the raised
+    # ACC_MAX (decel + 1), and "never weaken IDM braking" kept it: 9 m/s^2 instead of 8 (gate G3).
+    spec = [{"type": "hard_brake_leader", "params": {"decel_mps2": 8.0, "v_end_mps": 0.0, "trigger_time_gap_s": 1.0, "dx_m": 30.0}}]
+    s = motif_stepper(spec, time_limit_sec=10)
+    actor = s.env.unwrapped.dilu_traffic_v3.motifs[0].actor
+    while not s.terminal:
+        before = float(actor.speed)
+        s.step(4)  # SLOWER: the ego stays clear, the leader brakes to a stop
+        if actor.crashed:
+            break
+        assert before - float(actor.speed) <= 8.0 + 1e-6
