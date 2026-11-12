@@ -113,13 +113,15 @@ class SlowTruck:
 @register_motif("stop_and_go_wave")
 @dataclass
 class StopAndGoWave:
-    """Leader ``dx_m`` ahead whose speed follows v_mean + A sin(2 pi t / T) (v_mean = ego start
-    speed, raised to A so the wave never needs reversing). Objective: two full periods without
-    a collision and with at most two hard ego brakes."""
+    """Leader ``dx_m`` ahead whose speed follows v_mean + A sin(2 pi t / T); v_mean is
+    ``mean_speed_mps`` (default: the ego start speed), raised to A so the wave never needs
+    reversing. Objective: two full periods without a collision and with at most two hard
+    ego brakes."""
 
     amplitude_mps: float
     period_s: float
     dx_m: float = 35.0
+    mean_speed_mps: float | None = None
     actor: ScriptedActor | None = field(default=None, init=False)
     v_mean_mps: float = field(default=0.0, init=False)
     elapsed_s: float = field(default=0.0, init=False)
@@ -129,7 +131,8 @@ class StopAndGoWave:
 
     def install(self, env: Any, rng: np.random.Generator) -> None:
         u = env.unwrapped
-        self.v_mean_mps = max(float(u.vehicle.speed), self.amplitude_mps)
+        mean = float(u.vehicle.speed) if self.mean_speed_mps is None else float(self.mean_speed_mps)
+        self.v_mean_mps = max(mean, self.amplitude_mps)
         self.actor = place_actor(
             u.road, u.vehicle, lane_from_left=_ego_lane(env), dx_m=self.dx_m, speed_mps=self.v_mean_mps,
             profile=actor_profile(self.v_mean_mps + self.amplitude_mps + 5.0),

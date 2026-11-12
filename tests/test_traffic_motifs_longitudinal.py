@@ -81,3 +81,16 @@ def test_stop_and_go_leader_speed_oscillates() -> None:
         speeds.append(float(leader.speed))
     assert float(np.std(speeds)) >= 0.3 * amplitude
     assert min(speeds) >= 0.0
+
+
+def test_stop_and_go_wave_around_a_low_mean_nearly_stops() -> None:
+    amplitude, period = 8.0, 12.0
+    s = motif_stepper(
+        [{"type": "stop_and_go_wave", "params": {"amplitude_mps": amplitude, "period_s": period, "dx_m": 60.0, "mean_speed_mps": 9.0}}],
+        ego={"lane_kind": "main", "lane_from_left": 2, "x_m": 100.0, "speed_mps": 15.0},
+    )
+    leader, speeds = _motif(s).actor, []
+    for _ in range(int(period) + 2):
+        s.step(4)
+        speeds.append(float(leader.speed))
+    assert min(speeds) <= 3.0 and max(speeds) >= 14.0
