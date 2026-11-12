@@ -20,7 +20,7 @@ def test_fallback_parameter_set_matches_spec() -> None:
     assert (p.density_bands["sparse"], p.density_bands["moderate"], p.density_bands["dense"]) == (
         Range(8, 12),
         Range(15, 22),
-        Range(25, 35),
+        Range(27, 33),  # re-banded by oracle solvability (Plan 2 Task 1)
     )
     assert p.truck_share == Range(0.10, 0.15)
     assert (p.car.length_m, p.truck.length_m) == (5.0, 12.0)

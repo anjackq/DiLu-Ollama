@@ -111,7 +111,8 @@ def fallback_parameter_set() -> ParameterSet:
         density_bands={
             "sparse": Range(8.0, 12.0),
             "moderate": Range(15.0, 22.0),
-            "dense": Range(25.0, 35.0),
+            # Plan 2 Task 1: highest density with oracle-as-policy crash <= 10 % (30, 10 seeds) +- 3
+            "dense": Range(27.0, 33.0),
         },
         truck_share=Range(0.10, 0.15),
         exit_share=Range(0.10, 0.30),
