@@ -114,7 +114,18 @@ def _target_lane_ttc(env: gym.Env) -> float:
     return ttc
 
 
-def _rollout(stepper: EpisodeStepper, action: int, available: bool, config: OracleConfig, continuation) -> BranchOutcome:
+def rollout_actions(
+    stepper: EpisodeStepper,
+    actions: Sequence[int],
+    config: OracleConfig,
+    continuation: Callable[[gym.Env], None],
+    *,
+    available: bool = True,
+) -> BranchOutcome:
+    """Clone, execute the commanded ``actions``, hand the ego to ``continuation`` and roll out to
+    the horizon. Hard brakes are counted only after the commanded steps."""
+    action = int(actions[0])
+    commanded = len(actions)
     branch = stepper.clone()
     u = branch.env.unwrapped
     start_kind = lane_kind(u.road, u.vehicle.lane_index)
@@ -124,14 +135,14 @@ def _rollout(stepper: EpisodeStepper, action: int, available: bool, config: Orac
     at_start = motif_statuses(branch.env)
     for k in range(steps):
         before = float(branch.env.unwrapped.vehicle.speed)
-        branch.step(action if k == 0 else IDLE)
+        branch.step(int(actions[k]) if k < commanded else IDLE)
         ego = branch.env.unwrapped.vehicle
-        if k > 0 and before - float(ego.speed) > config.hard_brake_mps:  # step 0 is the commanded action
+        if k >= commanded and before - float(ego.speed) > config.hard_brake_mps:
             hard_brakes += 1
         min_ttc = min(min_ttc, _target_lane_ttc(branch.env))
         if ego.crashed or branch.terminal:
             break
-        if k == 0:
+        if k == commanded - 1:
             continuation(branch.env)
     ego = branch.env.unwrapped.vehicle
     collision = bool(ego.crashed)
@@ -144,6 +155,10 @@ def _rollout(stepper: EpisodeStepper, action: int, available: bool, config: Orac
     value = -config.w_collision * collision + progress + config.w_task * task - config.w_hard_brake * hard_brakes
     safe = (not collision) and min_ttc >= config.min_ttc_safe_s
     return BranchOutcome(action, available, collision, min_ttc, progress, task, hard_brakes, value, safe)
+
+
+def _rollout(stepper: EpisodeStepper, action: int, available: bool, config: OracleConfig, continuation) -> BranchOutcome:
+    return rollout_actions(stepper, (action,), config, continuation, available=available)
 
 
 def classify(outcomes: Sequence[BranchOutcome], delta_m: float) -> tuple[str, bool]:
@@ -214,4 +229,5 @@ __all__ = [
     "label_decision",
     "label_episode",
     "regret",
+    "rollout_actions",
 ]
