@@ -185,3 +185,21 @@ def test_accept_runs_the_oracle_and_counts_critical_decisions() -> None:
     assert result.critical_decisions == record.critical_while_active >= 1
     assert result.oracle_success == record.success
     assert result.accepted == (record.success and record.critical_while_active >= 1)
+
+_COUNT2 = {"n": 0}
+
+
+def counting_accept2(case):
+    _COUNT2["n"] += 1
+    return AcceptanceResult(True, "", True, 1)
+
+
+def test_cache_misses_after_a_traffic_code_change(tmp_path, monkeypatch) -> None:
+    import dilu.traffic.generator as gen
+
+    kwargs = dict(generator_seed=4, instances=1, traffic_seeds=1, accept_fn=counting_accept2, cache_dir=tmp_path)
+    generate_suite("reactive_v2", **kwargs)
+    calls = _COUNT2["n"]
+    monkeypatch.setattr(gen, "_code_fingerprint", lambda: "a-different-code-version")
+    generate_suite("reactive_v2", **kwargs)
+    assert _COUNT2["n"] > calls  # motif or oracle code changed: cached results are stale

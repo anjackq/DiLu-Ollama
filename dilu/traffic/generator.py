@@ -9,6 +9,7 @@ mirrorable template's instances come in pairs (instance + left/right mirror), bo
 from __future__ import annotations
 
 import copy
+import functools
 import hashlib
 import inspect
 import json
@@ -186,6 +187,18 @@ def _template_fingerprint(template: Template) -> str:
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
 
+@functools.lru_cache(maxsize=1)
+def _code_fingerprint() -> str:
+    """Hash of every source file of the ``dilu.traffic`` package: a cached template result is
+    stale once motif, oracle, treadmill or episode code changes, not only its template."""
+    package = Path(__file__).resolve().parent
+    digest = hashlib.sha256()
+    for path in sorted(package.rglob("*.py")):
+        digest.update(path.relative_to(package).as_posix().encode("utf-8"))
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def _job_key(job: tuple[Any, ...]) -> dict[str, Any]:
     name, index, generator_seed, instances, traffic_seeds, budget, accept_fn = job[:7]
     return {
@@ -193,6 +206,7 @@ def _job_key(job: tuple[Any, ...]) -> dict[str, Any]:
         "traffic_seeds": traffic_seeds, "budget": budget,
         "accept_fn": f"{accept_fn.__module__}.{accept_fn.__qualname__}",
         "template_sha256": _template_fingerprint(TEMPLATES[name]),
+        "code_sha256": _code_fingerprint(),
     }
 
 
