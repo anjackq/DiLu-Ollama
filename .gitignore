@@ -229,3 +229,6 @@ analysis/out/
 tmp*/
 
 fine_tuning/rl_models/*.zip
+
+# Traffic V3 generator resume cache
+.generation_cache/

@@ -122,6 +122,40 @@ def test_budget_exhaustion_raises_with_template_name() -> None:
     with pytest.raises(GenerationError) as info:
         generate_suite("stress_v3", generator_seed=1, instances=1, traffic_seeds=1, budget=3, accept_fn=reject_all)
     assert info.value.template.startswith("stress_") and info.value.attempts == 3
+    # every template is attempted before the error is raised, so one run reports all rates
+    stress = {name for name, t in TEMPLATES.items() if t.suite == "stress_v3"}
+    assert set(info.value.acceptance) == stress
+    assert all(m["exhausted"] and m["attempts"] == 3 and m["accepted"] == 0 for m in info.value.acceptance.values())
+
+
+def test_generation_error_survives_pickling() -> None:
+    # pool workers send exceptions back pickled; an unpicklable one hangs multiprocessing.Pool
+    import pickle
+
+    err = GenerationError("stress_cut_in", 7, {"stress_cut_in": {"attempts": 7}})
+    again = pickle.loads(pickle.dumps(err))
+    assert (again.template, again.attempts, again.acceptance) == (err.template, err.attempts, err.acceptance)
+    assert str(again) == str(err)
+
+
+_COUNT = {"n": 0}
+
+
+def counting_accept(case):
+    _COUNT["n"] += 1
+    return AcceptanceResult(True, "", True, 1)
+
+
+def test_cache_dir_resumes_finished_templates(tmp_path) -> None:
+    kwargs = dict(generator_seed=4, instances=1, traffic_seeds=1, accept_fn=counting_accept, cache_dir=tmp_path)
+    first = generate_suite("reactive_v2", **kwargs)
+    calls = _COUNT["n"]
+    assert calls > 0 and len(list(tmp_path.glob("*.json"))) == len(first["generator"]["acceptance"])
+    second = generate_suite("reactive_v2", **kwargs)
+    assert _COUNT["n"] == calls  # nothing re-run
+    assert second["cases"] == first["cases"]
+    generate_suite("reactive_v2", **{**kwargs, "generator_seed": 5})
+    assert _COUNT["n"] > calls  # a different seed is a different job, not a cache hit
 
 
 def test_generator_metadata_reports_acceptance_rates() -> None:

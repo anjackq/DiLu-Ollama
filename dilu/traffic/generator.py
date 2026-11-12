@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import inspect
 import json
 import logging
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -40,10 +42,17 @@ class AcceptanceResult:
 
 
 class GenerationError(RuntimeError):
-    def __init__(self, template: str, attempts: int) -> None:
+    """A template exhausted its budget. ``template``/``attempts`` name the first such template;
+    ``acceptance`` holds the per-template acceptance metadata of the whole run."""
+
+    def __init__(self, template: str, attempts: int, acceptance: Mapping[str, Any] | None = None) -> None:
         super().__init__(f"Template {template!r}: no acceptable instance within {attempts} attempts.")
         self.template = template
         self.attempts = attempts
+        self.acceptance = dict(acceptance or {})
+
+    def __reduce__(self) -> tuple[Any, ...]:  # pool workers pickle exceptions
+        return (GenerationError, (self.template, self.attempts, self.acceptance))
 
 
 def validate_case(case: Mapping[str, Any]) -> None:
@@ -136,8 +145,10 @@ def _generate_template(
     groups: list[list[dict[str, Any]]] = []
     attempts, reasons = 0, Counter()
     while sum(len(g) for g in groups) < instances:
-        if attempts >= budget:
-            raise GenerationError(template.name, attempts)
+        if attempts >= budget:  # reported, not raised: the suite raises once every template ran
+            accepted = sum(len(g) for g in groups)
+            return [], {"attempts": attempts, "accepted": accepted, "rate": accepted / attempts if attempts else 0.0,
+                        "reasons": dict(sorted(reasons.items())), "exhausted": True}
         attempts += 1
         base = sample_instance(template, rng)
         variants = [base]
@@ -162,16 +173,50 @@ def _generate_template(
                 case["generation"].update({"instance": instance, "traffic_seed_index": k, "params": _params(case)})
                 out.append(case)
     meta = {"attempts": attempts, "accepted": instances, "rate": instances / attempts if attempts else 0.0,
-            "reasons": dict(sorted(reasons.items()))}
+            "reasons": dict(sorted(reasons.items())), "exhausted": False}
     return out, meta
 
 
-def _template_job(job: tuple[str, int, int, int, int, int, Callable]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    name, index, generator_seed, instances, traffic_seeds, budget, accept_fn = job
+def _template_fingerprint(template: Template) -> str:
+    """Hash of a template's definition, including its sampler's source, for the job cache key."""
+    parts = []
+    for f in fields(template):
+        value = getattr(template, f.name)
+        parts.append(f"{f.name}={inspect.getsource(value) if callable(value) else repr(value)}")
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
+def _job_key(job: tuple[Any, ...]) -> dict[str, Any]:
+    name, index, generator_seed, instances, traffic_seeds, budget, accept_fn = job[:7]
+    return {
+        "template": name, "index": index, "generator_seed": generator_seed, "instances": instances,
+        "traffic_seeds": traffic_seeds, "budget": budget,
+        "accept_fn": f"{accept_fn.__module__}.{accept_fn.__qualname__}",
+        "template_sha256": _template_fingerprint(TEMPLATES[name]),
+    }
+
+
+def _template_job(job: tuple[Any, ...]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """One template's generation. With a cache directory, a finished result is written to
+    ``<cache_dir>/<template>.json`` and reused by a later run with the same job key, so a crashed
+    or interrupted run resumes instead of starting over."""
+    name, index, generator_seed, instances, traffic_seeds, budget, accept_fn, cache_dir = job
+    cache = Path(cache_dir) / f"{name}.json" if cache_dir is not None else None
+    key = _job_key(job)
+    if cache is not None and cache.exists():
+        stored = json.loads(cache.read_text(encoding="utf-8"))
+        if stored.get("key") == key:
+            return stored["cases"], stored["meta"]
     rng = np.random.default_rng([generator_seed, index])
-    return _generate_template(
+    out, meta = _generate_template(
         TEMPLATES[name], rng, instances=instances, traffic_seeds=traffic_seeds, budget=budget, accept_fn=accept_fn
     )
+    if cache is not None:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"key": key, "cases": out, "meta": meta}), encoding="utf-8")
+        tmp.replace(cache)  # atomic: a crash never leaves a half-written cache entry
+    return out, meta
 
 
 def generate_suite(
@@ -183,22 +228,30 @@ def generate_suite(
     budget: int = 50,
     accept_fn: Callable[[Mapping[str, Any]], AcceptanceResult] = accept,
     map_fn: Callable[..., Iterable[Any]] = map,
+    cache_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Case-set JSON for ``suite``: ``instances`` accepted instances per template (half of them
     mirrors for mirrorable templates), each with ``traffic_seeds`` traffic seeds. Each template
     draws from its own stream seeded by (generator_seed, template index) and ``map_fn`` maps the
     per-template jobs (builtin ``map`` or a process pool's ``map``), so the result does not depend
-    on it."""
+    on it. Every template runs before a budget exhaustion is raised as ``GenerationError``
+    (carrying all templates' acceptance metadata); ``cache_dir`` makes a run resumable."""
     if suite not in SUITES:
         raise ValueError(f"Unknown suite {suite!r}; expected one of {SUITES}.")
     names = sorted(name for name, t in TEMPLATES.items() if t.suite == suite)
     cases: list[dict[str, Any]] = []
     acceptance: dict[str, Any] = {}
-    jobs = [(name, index, generator_seed, instances, traffic_seeds, budget, accept_fn) for index, name in enumerate(names)]
+    jobs = [
+        (name, index, generator_seed, instances, traffic_seeds, budget, accept_fn, cache_dir)
+        for index, name in enumerate(names)
+    ]
     for name, (out, meta) in zip(names, map_fn(_template_job, jobs)):
         cases += out
         acceptance[name] = meta
         logger.info("%s: %d/%d accepted", name, meta["accepted"], meta["attempts"])
+    exhausted = [name for name in names if acceptance[name]["exhausted"]]
+    if exhausted:
+        raise GenerationError(exhausted[0], acceptance[exhausted[0]]["attempts"], acceptance)
     shas = [_scenario_sha(c) for c in cases]
     if len(set(shas)) != len(shas):
         raise RuntimeError("generator produced duplicate cases")  # G1 guard
