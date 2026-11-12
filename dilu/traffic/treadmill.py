@@ -119,6 +119,7 @@ class Treadmill:
         self.params = params
         self.road_spec = road_spec
         self.rng = rng
+        self.ramp_flow_overrides: dict[int, float] = {}  # on-ramp index -> veh/h (set by motifs)
 
     @property
     def target_per_lane(self) -> float:
@@ -257,8 +258,8 @@ class Treadmill:
 
     def _ramp_sources(self, road: Road, x0: float, dt_s: float) -> tuple[int, int]:
         spawned = skipped = 0
-        rate = self.config.ramp_flow_veh_per_h / 3600.0
         for r, ramp in enumerate(self.road_spec.on_ramps):
+            rate = self.ramp_flow_overrides.get(r, self.config.ramp_flow_veh_per_h) / 3600.0
             active = ramp.position_m - RAMP_ACTIVATION_M <= x0 <= ramp.position_m + ramp.accel_lane_m
             if rate <= 0 or not active or self.rng.poisson(rate * dt_s) < 1:
                 continue

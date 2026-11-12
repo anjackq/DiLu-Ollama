@@ -122,7 +122,14 @@ def test_motif_status_appears_in_step_metadata(monkeypatch) -> None:
     s = _motif_stepper(monkeypatch, NeverMotif)
     meta = apply_highway_scenario_events(s.env, dict(s.case), step_idx=1)
     assert meta["motif_status"] == [
-        {"kind": "test_never", "triggered": False, "satisfied": False, "failed": False, "detail": "not_triggered"}
+        {
+            "kind": "test_never",
+            "triggered": False,
+            "satisfied": False,
+            "failed": False,
+            "detail": "not_triggered",
+            "progress": 0.0,
+        }
     ]
 
 

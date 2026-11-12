@@ -80,7 +80,10 @@ def idm_continuation(env: gym.Env, speed_mps: float = 30.0) -> None:
     old = u.vehicle
     lane = u.road.network.get_lane(old.lane_index)
     local = float(lane.local_coordinates(old.position)[0])
-    new = ProfiledIDMVehicle.from_profile(u.road, old.lane_index, local, float(old.speed), _continuation_profile(speed_mps))
+    new = ProfiledIDMVehicle.from_profile(
+        u.road, old.lane_index, local, float(old.speed), _continuation_profile(speed_mps),
+        exit_x_m=getattr(old, "dilu_exit_x_m", None),  # an ego that must exit keeps that intent
+    )
     new.position = old.position.copy()
     new.heading = float(old.heading)
     new.target_lane_index = old.target_lane_index
@@ -118,7 +121,7 @@ def _rollout(stepper: EpisodeStepper, action: int, available: bool, config: Orac
     x0 = float(u.vehicle.position[0])
     steps = max(1, int(round(config.horizon_s * float(u.config.get("policy_frequency", 1)))))
     min_ttc, hard_brakes = float("inf"), 0
-    satisfied_at_start = [s.satisfied for s in motif_statuses(branch.env)]
+    at_start = motif_statuses(branch.env)
     for k in range(steps):
         before = float(branch.env.unwrapped.vehicle.speed)
         branch.step(action if k == 0 else IDLE)
@@ -133,8 +136,10 @@ def _rollout(stepper: EpisodeStepper, action: int, available: bool, config: Orac
     ego = branch.env.unwrapped.vehicle
     collision = bool(ego.crashed)
     merged = start_kind in ("ramp", "acceleration") and lane_kind(u.road, ego.lane_index) == "main"
-    reached = sum(s.satisfied and not before for s, before in zip(motif_statuses(branch.env), satisfied_at_start))
-    task = float(merged) + float(reached)
+    at_end = motif_statuses(branch.env)
+    reached = sum(end.satisfied and not start.satisfied for start, end in zip(at_start, at_end))
+    shaping = sum(end.progress - start.progress for start, end in zip(at_start, at_end))
+    task = float(merged) + float(reached) + float(shaping)
     progress = float(ego.position[0]) - x0
     value = -config.w_collision * collision + progress + config.w_task * task - config.w_hard_brake * hard_brakes
     safe = (not collision) and min_ttc >= config.min_ttc_safe_s

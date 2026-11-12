@@ -33,6 +33,9 @@ class MotifStatus:
     satisfied: bool
     failed: bool
     detail: str = ""
+    # Potential in [0, 1] toward an objective beyond the oracle horizon (e.g. lanes crossed toward
+    # an exit). The oracle adds its change over a branch to the task term (potential-based shaping).
+    progress: float = 0.0
 
 
 class Motif(Protocol):
