@@ -9,6 +9,7 @@ failed when it was taken.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import logging
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
@@ -83,6 +84,46 @@ def shielded_action(env: Any, action: int) -> int:
     return int(result.executed_action_id)
 
 
+_SERIALS = itertools.count(1)
+CONTACT_SLACK_M = 2.0
+
+
+def _serial(vehicle: Any) -> int:
+    """Stable per-object key. ``id()`` is not one: once the treadmill despawns a vehicle and it is
+    garbage-collected, a newly spawned vehicle can get the same id, which read as a teleport."""
+    serial = getattr(vehicle, "_dilu_census_serial", None)
+    if serial is None:
+        serial = next(_SERIALS)
+        vehicle._dilu_census_serial = serial
+    return serial
+
+
+def _in_contact(a: Any, b: Any) -> bool:
+    reach = float(np.hypot((getattr(a, "LENGTH", 5.0) + getattr(b, "LENGTH", 5.0)) / 2.0,
+                           (getattr(a, "WIDTH", 2.0) + getattr(b, "WIDTH", 2.0)) / 2.0))
+    return float(np.linalg.norm(np.asarray(a.position, float) - np.asarray(b.position, float))) <= reach + CONTACT_SLACK_M
+
+
+@dataclass
+class NpcCrashes:
+    """NPC-only crash detection (gate G3). highway-env marks both parties of a collision as
+    crashed, so an NPC the ego collided with is not an NPC-only crash: a newly crashed NPC counts
+    unless the ego has crashed and the NPC is in contact with it."""
+
+    seen: set[int] = field(default_factory=set)
+    npc_only: bool = False
+
+    def observe(self, env: Any) -> None:
+        u = env.unwrapped
+        ego = u.vehicle
+        for v in u.road.vehicles:
+            if v is ego or not v.crashed or _serial(v) in self.seen:
+                continue
+            self.seen.add(_serial(v))
+            if not (ego.crashed and _in_contact(ego, v)):
+                self.npc_only = True
+
+
 @dataclass
 class _Census:
     """Per-episode NPC physical-sanity bookkeeping (gate G3)."""
@@ -103,7 +144,7 @@ class _Census:
         for v in road.vehicles:
             if v is u.vehicle:
                 continue
-            key, kind = id(v), lane_kind(road, v.lane_index)
+            key, kind = _serial(v), lane_kind(road, v.lane_index)
             current[key] = (np.array(v.position, dtype=float), float(v.speed))
             if key in self.last and not v.crashed:
                 pos, speed = self.last[key]
@@ -166,7 +207,7 @@ def run_episode(
     names: list[str] = []
     critical = active_critical = 0
     best_actions: list[int] = []
-    npc_crashed = False
+    crashes = NpcCrashes()
     census = _Census()
     census.observe(stepper.env)
     initial_sha = _traffic_sha(stepper.env)
@@ -186,7 +227,7 @@ def run_episode(
             action = executed
         stepper.step(action)
         u = stepper.env.unwrapped
-        npc_crashed = npc_crashed or any(v.crashed for v in u.road.vehicles if v is not u.vehicle)
+        crashes.observe(stepper.env)
         census.observe(stepper.env)
     u = stepper.env.unwrapped
     crashed = bool(u.vehicle.crashed)
@@ -201,7 +242,7 @@ def run_episode(
         category=str(case.get("category", "")),
         policy=f"{policy}+shield" if shield else policy,
         crashed=crashed,
-        npc_crashed=bool(npc_crashed),
+        npc_crashed=bool(crashes.npc_only),
         steps=int(stepper.step_idx),
         max_steps=int(stepper.max_steps),
         success=bool(success),

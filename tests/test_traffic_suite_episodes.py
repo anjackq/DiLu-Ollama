@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dilu.traffic.suite_episodes import run_episode
-from tests.traffic_support import v3_case
+import gc
+
+from dilu.traffic.suite_episodes import _Census, run_episode
+from tests.traffic_support import place_default_idm, stepper_with, v3_case
 
 PLAIN = {"lanes": 3, "length_m": 3000.0, "on_ramps": [], "off_ramps": []}
 
@@ -64,3 +66,49 @@ def test_census_counts_completed_ramp_merges() -> None:
     assert record.merges_completed >= 1 and record.merges_failed == 0
     assert record.teleports == 0 and record.accel_violations == 0
     assert record.initial_traffic_sha
+
+
+def test_npc_hit_by_the_ego_is_not_an_npc_only_crash() -> None:
+    # G3 counts NPC-only crashes; highway-env marks both parties of the ego's own collision.
+    brake = {"type": "hard_brake_leader", "params": {"decel_mps2": 8.0, "v_end_mps": 0.0, "trigger_time_gap_s": 1.0, "dx_m": 30.0}}
+    record = run_episode(_case([brake], time_limit_sec=15), "idle")
+    assert record.crashed and not record.npc_crashed
+
+
+def test_two_npcs_colliding_is_an_npc_only_crash() -> None:
+    from highway_env.vehicle.kinematics import Vehicle
+
+    from dilu.traffic.road_builder import locate_lane
+
+    s = stepper_with(ego_lane_from_left=2, ego_x_m=100.0, ego_speed_mps=20.0)
+    place_default_idm(s.env, lane_from_left=0, x_m=200.0, speed_mps=0.0, target_speed_mps=0.0)
+    road = s.env.unwrapped.road
+    index, local = locate_lane(road, kind="main", x_m=150.0, lane_from_left=0)
+    rammer = Vehicle(road, road.network.get_lane(index).position(local, 0.0), speed=20.0)  # no controller
+    rammer.check_collisions = True
+    road.vehicles.append(rammer)
+    from dilu.traffic.suite_episodes import NpcCrashes
+
+    crashes = NpcCrashes()
+    for _ in range(5):
+        s.step(1)
+        crashes.observe(s.env)
+    assert rammer.crashed and not s.env.unwrapped.vehicle.crashed
+    assert crashes.npc_only
+
+
+def test_census_does_not_count_a_respawn_with_a_reused_id_as_a_teleport() -> None:
+    from dilu.traffic.road_builder import locate_lane
+    from dilu.traffic.vehicles import ProfiledIDMVehicle
+    from tests.traffic_support import normal_profile
+
+    s = stepper_with(ego_lane_from_left=2, ego_x_m=100.0, ego_speed_mps=20.0)
+    road = s.env.unwrapped.road
+    census = _Census()
+    for i in range(60):  # CPython reuses a freed object's address, hence its id()
+        index, local = locate_lane(road, kind="main", x_m=500.0 if i % 2 else 2500.0, lane_from_left=0)
+        road.vehicles.append(ProfiledIDMVehicle.from_profile(road, index, local, 20.0, normal_profile()))
+        census.observe(s.env)
+        road.vehicles.pop()
+        gc.collect()
+    assert census.teleports == 0 and census.accel_violations == 0
