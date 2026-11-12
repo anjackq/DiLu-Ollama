@@ -5,13 +5,17 @@ from __future__ import annotations
 from .base import PLACEMENT_BUBBLE_M, Motif, MotifStatus, ScriptedActor, actor_profile, front_ttc, place_actor
 from .registry import MOTIFS, build_motif, register_motif
 from .longitudinal import HardBrakeLeader, SlowTruck, StopAndGoWave  # noqa: E402  (registers)
+from .lateral import ClosingGap, CutIn, RearFastApproacher, side_lane  # noqa: E402  (registers)
 
 __all__ = [
     "MOTIFS",
     "PLACEMENT_BUBBLE_M",
+    "ClosingGap",
+    "CutIn",
     "HardBrakeLeader",
     "Motif",
     "MotifStatus",
+    "RearFastApproacher",
     "ScriptedActor",
     "SlowTruck",
     "StopAndGoWave",
@@ -20,4 +24,5 @@ __all__ = [
     "front_ttc",
     "place_actor",
     "register_motif",
+    "side_lane",
 ]

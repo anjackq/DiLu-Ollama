@@ -50,15 +50,17 @@ class ScriptedActor(ProfiledIDMVehicle):
 
     ``forced_target_lane``: main-lane number (0 = leftmost) to steer into, bypassing MOBIL; it
     is re-expressed on the current road edge each step, so it survives segment boundaries,
-    and is cleared once the actor is in that lane. ``accel_override``: replaces the IDM
+    and is cleared once the actor is in that lane. ``blind_to_ego``: its IDM does not see the
+    ego (vehicles tagged ``dilu_is_ego``) and follows whatever is ahead of it instead: an
+    inattentive driver, still reacting to the rest of the traffic. ``accel_override``: replaces the IDM
     acceleration, except that a braking IDM command (a vehicle ahead) is never weakened:
     ``a = override if a_idm >= 0 else min(a_idm, override)``. It clears itself once the
     speed drops to ``speed_floor`` (one-shot; a negative floor keeps it until replaced).
     """
 
-    # highway-env clips IDM accelerations at 6 m/s^2; the spec's hard-brake range reaches 8 m/s^2
-    # (an emergency stop on dry asphalt), so scripted actors may brake up to 9 m/s^2.
-    ACC_MAX = 9.0
+    # highway-env clips accelerations at ACC_MAX = 6 m/s^2 (kept here, like background traffic);
+    # the hard-brake leader raises it per instance for the spec's 8 m/s^2 emergency stops.
+    blind_to_ego: bool = False
     forced_target_lane: int | None = None
     accel_override: float | None = None
     speed_floor: float = 0.0
@@ -82,6 +84,20 @@ class ScriptedActor(ProfiledIDMVehicle):
                 return
         super().act(action)
         self._apply_accel_override()
+
+    def acceleration(self, ego_vehicle: Any, front_vehicle: Any = None, rear_vehicle: Any = None) -> float:
+        """IDM for this actor without highway-env's clip of the target speed at the lane speed
+        limit: motif actors (fast approachers, closing-gap actors) drive above it on purpose."""
+        if ego_vehicle is not self:
+            return super().acceleration(ego_vehicle, front_vehicle, rear_vehicle)
+        if self.blind_to_ego and front_vehicle is not None and getattr(front_vehicle, "dilu_is_ego", False):
+            front_vehicle = self.road.neighbour_vehicles(front_vehicle, self.lane_index)[0]
+        target = max(float(self.target_speed), 1e-3)
+        accel = self.COMFORT_ACC_MAX * (1.0 - (max(float(self.speed), 0.0) / target) ** self.DELTA)
+        if front_vehicle is not None:
+            distance = max(float(self.lane_distance_to(front_vehicle)), 1e-3)
+            accel -= self.COMFORT_ACC_MAX * (self.desired_gap(self, front_vehicle) / distance) ** 2
+        return float(accel)
 
     def _apply_accel_override(self) -> None:
         if self.accel_override is None:

@@ -121,6 +121,7 @@ def install_traffic_v3(env: Any, case: Mapping[str, Any]) -> dict[str, Any]:
         ego.target_speed = ego.speed
     ego.check_collisions = True
     ego.crashed = False
+    ego.dilu_is_ego = True  # motif actors recognise the ego by this tag
     road.vehicles = [ego]
     ego.plan_route_to(road.dilu_main_edges[-1][1])
     u.road = road

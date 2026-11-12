@@ -84,6 +84,7 @@ def idm_continuation(env: gym.Env, speed_mps: float = 30.0) -> None:
     new.position = old.position.copy()
     new.heading = float(old.heading)
     new.target_lane_index = old.target_lane_index
+    new.dilu_is_ego = True  # motif actors recognise the ego by this tag
     if getattr(old, "route", None):
         new.route = list(old.route)
     u.road.vehicles = [new if v is old else v for v in u.road.vehicles]

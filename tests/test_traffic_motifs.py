@@ -152,3 +152,41 @@ def test_scripted_actor_is_an_idm_vehicle_with_overrides() -> None:
     for _ in range(4):
         s.step(4)
     assert actor.accel_override is None and actor.speed >= 9.0
+
+
+def test_scripted_actor_may_exceed_the_lane_speed_limit() -> None:
+    s = stepper_with(ego_lane_from_left=2, ego_x_m=100.0, ego_speed_mps=25.0)
+    u = s.env.unwrapped
+    actor = place_actor(u.road, u.vehicle, lane_from_left=0, dx_m=-60.0, speed_mps=35.0, profile=normal_profile(v0_mps=35.0))
+    for _ in range(3):
+        s.step(1)
+    assert actor.speed >= 34.5
+
+
+def test_blind_actor_ignores_only_the_ego_until_released() -> None:
+    s = stepper_with(
+        ego_lane_from_left=1,
+        ego_x_m=100.0,
+        ego_speed_mps=25.0,
+        npcs=[dict(lane_from_left=1, x_m=1500.0, speed_mps=0.0, target_speed_mps=0.0)],
+    )
+    u = s.env.unwrapped
+    actor = place_actor(u.road, u.vehicle, lane_from_left=1, dx_m=-60.0, speed_mps=33.0, profile=normal_profile(v0_mps=33.0))
+    actor.enable_lane_change = False
+    actor.blind_to_ego = True
+    s.step(1)
+    assert abs(actor.speed - 33.0) < 0.1  # free road once the ego is ignored (stopped car is far)
+    actor.blind_to_ego = False
+    s.step(1)
+    s.step(1)
+    assert actor.speed < 32.0
+
+
+def test_blind_actor_still_sees_the_oracle_continuation_as_the_ego() -> None:
+    from dilu.traffic.oracle import idm_continuation
+
+    s = stepper_with(ego_lane_from_left=1, ego_x_m=100.0, ego_speed_mps=25.0)
+    clone = s.clone()
+    idm_continuation(clone.env)
+    assert getattr(clone.env.unwrapped.vehicle, "dilu_is_ego", False)
+    assert getattr(s.env.unwrapped.vehicle, "dilu_is_ego", False)
