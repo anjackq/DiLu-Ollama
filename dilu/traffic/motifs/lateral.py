@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 import numpy as np
 
-from .base import MotifStatus, ScriptedActor, actor_profile, bumper_gap, front_ttc, place_actor
+from .base import PLACEMENT_BUBBLE_M, MotifStatus, ScriptedActor, actor_profile, bumper_gap, front_ttc, place_actor
 from .registry import register_motif
 
 Side = Literal["left", "right"]
@@ -174,8 +174,9 @@ class ClosingGap:
 @dataclass
 class RearFastApproacher:
     """Faster actor (ego speed + ``dv_mps``) closing from behind in the ego lane, placed so its
-    rear TTC starts at ``trigger_ttc_s`` + 4 s; it is blind to the ego until the trigger
-    (rear TTC <= ``trigger_ttc_s``) and then follows IDM.
+    rear TTC starts at ``trigger_ttc_s`` + 4 s, on a stretch of the ego lane cleared of other
+    traffic; until the trigger (rear TTC <= ``trigger_ttc_s``) it closes in, ignoring the ego and
+    the traffic beyond it (``ScriptedActor.closes_on_ego``), and then follows IDM.
     Objective (keep-right rule): the ego moves right of the actor's lane within
     ``trigger_ttc_s`` seconds of the trigger. An ego in the rightmost lane cannot yield:
     the motif reports ``not_applicable`` (the generator rejects such instances)."""
@@ -201,9 +202,14 @@ class RearFastApproacher:
         profile = actor_profile(speed)
         gap = self.dv_mps * (self.trigger_ttc_s + 4.0)
         dx = -(gap + (profile.length_m + getattr(ego, "LENGTH", 5.0)) / 2.0)
+        x_ego = float(ego.position[0])
+        lo = x_ego + dx - PLACEMENT_BUBBLE_M
+        u.road.vehicles = [  # the approacher must reach the ego, not queue behind other traffic
+            v for v in u.road.vehicles if v is ego or not (_in_lane(v, lane) and lo < float(v.position[0]) < x_ego)
+        ]
         self.actor = place_actor(u.road, ego, lane_from_left=lane, dx_m=dx, speed_mps=speed, profile=profile)
         self.actor.enable_lane_change = False
-        self.actor.blind_to_ego = True  # an alert IDM approacher would settle at its desired gap far behind
+        self.actor.closes_on_ego = True  # an alert IDM approacher would settle at its desired gap far behind
 
     def update(self, env: Any, step_idx: int) -> None:
         if not self.applicable:
@@ -215,7 +221,7 @@ class RearFastApproacher:
         same_lane = _in_lane(ego, actor_lane) and float(self.actor.position[0]) < float(ego.position[0])
         if self.trigger_s is None and same_lane and _rear_ttc(self.actor, ego) <= self.trigger_ttc_s:
             self.trigger_s = self.elapsed_s
-            self.actor.blind_to_ego = False  # from here on it is an IDM driver that brakes if blocked
+            self.actor.closes_on_ego = False  # from here on it is an IDM driver that brakes if blocked
         if self.trigger_s is None or self.yielded or self.blocked:
             return
         if int(ego.lane_index[2]) > actor_lane and not _in_lane(ego, actor_lane):

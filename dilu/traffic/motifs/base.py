@@ -55,7 +55,11 @@ class ScriptedActor(ProfiledIDMVehicle):
     is re-expressed on the current road edge each step, so it survives segment boundaries,
     and is cleared once the actor is in that lane. ``blind_to_ego``: its IDM does not see the
     ego (vehicles tagged ``dilu_is_ego``) and follows whatever is ahead of it instead: an
-    inattentive driver, still reacting to the rest of the traffic. ``accel_override``: replaces the IDM
+    inattentive driver, still reacting to the rest of the traffic. ``closes_on_ego``: when the
+    vehicle ahead of it is the ego, its IDM sees a free road -- it ignores the ego and everything
+    beyond it, but still brakes for any vehicle between itself and the ego (a fast approacher
+    closing in; following the ego's leader instead would settle it at traffic speed far behind).
+    ``accel_override``: replaces the IDM
     acceleration, except that a braking IDM command (a vehicle ahead) is never weakened:
     ``a = override if a_idm >= 0 else min(a_idm, override)``. It clears itself once the
     speed drops to ``speed_floor`` (one-shot; a negative floor keeps it until replaced).
@@ -64,6 +68,7 @@ class ScriptedActor(ProfiledIDMVehicle):
     # highway-env clips accelerations at ACC_MAX = 6 m/s^2 (kept here, like background traffic);
     # the hard-brake leader raises it per instance for the spec's 8 m/s^2 emergency stops.
     blind_to_ego: bool = False
+    closes_on_ego: bool = False
     forced_target_lane: int | None = None
     accel_override: float | None = None
     speed_floor: float = 0.0
@@ -93,8 +98,11 @@ class ScriptedActor(ProfiledIDMVehicle):
         limit: motif actors (fast approachers, closing-gap actors) drive above it on purpose."""
         if ego_vehicle is not self:
             return super().acceleration(ego_vehicle, front_vehicle, rear_vehicle)
-        if self.blind_to_ego and front_vehicle is not None and getattr(front_vehicle, "dilu_is_ego", False):
-            front_vehicle = self.road.neighbour_vehicles(front_vehicle, self.lane_index)[0]
+        if front_vehicle is not None and getattr(front_vehicle, "dilu_is_ego", False):
+            if self.closes_on_ego:
+                front_vehicle = None
+            elif self.blind_to_ego:
+                front_vehicle = self.road.neighbour_vehicles(front_vehicle, self.lane_index)[0]
         target = max(float(self.target_speed), 1e-3)
         accel = self.COMFORT_ACC_MAX * (1.0 - (max(float(self.speed), 0.0) / target) ** self.DELTA)
         if front_vehicle is not None:

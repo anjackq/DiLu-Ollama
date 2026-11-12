@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from dilu.traffic.oracle import label_decision
-from tests.traffic_support import motif_stepper
+from tests.traffic_support import motif_stepper, place_default_idm
 
 LEFT, IDLE, RIGHT, FASTER, SLOWER = 0, 1, 2, 3, 4
 
@@ -99,6 +99,48 @@ def test_rear_fast_approacher_objective() -> None:
         yielding.step(IDLE)
     status = _motif(yielding).status(yielding.env)
     assert status.satisfied and not status.failed
+
+
+RFA = [{"type": "rear_fast_approacher", "params": {"dv_mps": 8.0, "trigger_ttc_s": 6.0}}]
+
+
+def _same_lane_between(stepper, lane):
+    ego, actor = _ego(stepper), _motif(stepper).actor
+    lo, hi = float(actor.position[0]), float(ego.position[0])
+    return [
+        v for v in stepper.env.unwrapped.road.vehicles
+        if v is not ego and v is not actor and v.lane_index[2] == lane and lo < float(v.position[0]) < hi
+    ]
+
+
+def test_rear_fast_approacher_closes_with_traffic_ahead_of_the_ego() -> None:
+    # Regression: blind to the ego, the approacher used to follow the ego's leader and settle at
+    # traffic speed far behind, so the motif never triggered in moderate or dense traffic.
+    s = motif_stepper(RFA, time_limit_sec=30)
+    ego = _ego(s)
+    place_default_idm(s.env, lane_from_left=1, x_m=float(ego.position[0]) + 30.0, speed_mps=25.0, target_speed_mps=25.0)
+    closing_speeds = []
+    for _ in range(12):
+        if _motif(s).status(s.env).triggered:
+            break
+        closing_speeds.append(_motif(s).actor.speed - _ego(s).speed)
+        s.step(IDLE)
+    assert _motif(s).status(s.env).triggered
+    assert min(closing_speeds) >= 0.9 * 8.0  # it closed at about dv until the trigger
+
+
+def test_rear_fast_approacher_clears_the_lane_behind_the_ego() -> None:
+    s = motif_stepper(RFA, density=30.0, traffic_seed=5, time_limit_sec=30)
+    assert _same_lane_between(s, 1) == []
+
+
+def test_rear_fast_approacher_still_brakes_for_a_vehicle_in_between() -> None:
+    s = motif_stepper(RFA, time_limit_sec=30)
+    actor = _motif(s).actor
+    place_default_idm(s.env, lane_from_left=1, x_m=float(actor.position[0]) + 35.0, speed_mps=20.0, target_speed_mps=20.0)
+    for _ in range(8):
+        s.step(IDLE)
+    assert not actor.crashed
 
 
 def test_rear_fast_approacher_in_the_rightmost_lane_is_not_applicable() -> None:
