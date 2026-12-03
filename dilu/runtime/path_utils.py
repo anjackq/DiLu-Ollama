@@ -88,13 +88,23 @@ def _json_default(obj):
     return str(obj)
 
 
+def _filesystem_path(path: str) -> str:
+    abs_path = os.path.abspath(os.fspath(path))
+    if os.name != "nt" or abs_path.startswith("\\\\?\\"):
+        return abs_path
+    if abs_path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + abs_path.lstrip("\\")
+    return "\\\\?\\" + abs_path
+
+
 def write_json_atomic(path: str, payload: Dict) -> str:
-    ensure_parent_dir(path)
-    folder = os.path.dirname(path) or "."
+    target_path = _filesystem_path(path)
+    ensure_parent_dir(target_path)
+    folder = os.path.dirname(target_path) or "."
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False, dir=folder, suffix=".tmp") as tf:
         json.dump(payload, tf, indent=2, default=_json_default)
         tmp_path = tf.name
-    os.replace(tmp_path, path)
+    os.replace(tmp_path, target_path)
     return path
 
 
