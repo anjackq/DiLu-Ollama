@@ -10,7 +10,10 @@ in dilu/driver_agent/driverAgent.py) that must pass `available_action_ids` into
 from __future__ import annotations
 
 import dataclasses
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -25,6 +28,8 @@ from dilu.runtime.runtime_failures import (
     RuntimeProtocolError,
 )
 from dilu.runtime.scientific_transport_types import SCHEMA_MECHANISM_GROUNDED
+from dilu.runtime.scientific_trace import ScientificTraceWriter
+from tests.scientific_trace_support import grounded_schema_record
 from tests.scientific_transport_support import (
     FakeResponse,
     identity_inspector_for,
@@ -46,6 +51,17 @@ def _advance_generation_context(agent, *, request_id: str, seed: int) -> None:
 
 
 class GroundedGenerationPathTests(unittest.TestCase):
+    def test_grounded_trace_condition_id_passes_the_frozen_schema(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "decision_traces.jsonl"
+            writer = ScientificTraceWriter(path, artifact_root=Path(tmp))
+
+            reference = writer.append(grounded_schema_record())
+
+            self.assertEqual(reference.line_number, 1)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["trace_key"]["condition_id"], "c120")
+
     def test_o2_decodes_the_json_string_returned_by_native_schema(self) -> None:
         raw_json_string = '"Response to user:#### 1"'
         capabilities = dataclasses.replace(

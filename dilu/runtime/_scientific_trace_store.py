@@ -21,14 +21,17 @@ from ._scientific_trace_artifacts import (
     ScientificTraceWriteError,
     TraceReference,
 )
+from ._grounded_trace_serialization import (
+    GROUNDED_TRACE_SCHEMA_VERSION,
+    serialize_grounded_trace_record,
+    validate_grounded_trace_payload,
+)
 from ._scientific_trace_execution import append_trace_before_step
 from ._scientific_trace_records import DecisionTraceRecord
 from ._scientific_trace_serialization import (
-    TRACE_SCHEMA_VERSION,
     canonical_json_bytes,
     reject_json_constant,
     serialize_trace_record,
-    trace_schema_sha256,
     validate_trace_payload,
 )
 from ._scientific_trace_state import (
@@ -82,8 +85,16 @@ class ScientificTraceWriter:
                 self._refresh()
                 if type(record) is not DecisionTraceRecord:
                     raise ValueError("record must be a DecisionTraceRecord.")
-                payload = serialize_trace_record(record)
-                validate_trace_payload(payload)
+                grounded = (
+                    record.harness_config.condition.output_enforcement.value
+                    == "backend_schema_grounded"
+                )
+                payload = (
+                    serialize_grounded_trace_record(record)
+                    if grounded
+                    else serialize_trace_record(record)
+                )
+                _validate_versioned_trace_payload(payload)
                 self._validate_sequence(record.context.key.identity(), payload)
                 encoded = canonical_json_bytes(payload)
                 line = encoded + b"\n"
@@ -109,7 +120,7 @@ class ScientificTraceWriter:
                     ) from exc
                 self._line_count += 1
                 self._byte_offset += len(line)
-                reference = self._reference(encoded, self._line_count)
+                reference = self._reference(encoded, self._line_count, payload)
                 self._remember(payload, reference)
                 return reference
         except ScientificTraceWriteError:
@@ -235,12 +246,12 @@ class ScientificTraceWriter:
                     )
                     if not isinstance(payload, dict):
                         raise ValueError("Trace line is not a JSON object.")
-                    validate_trace_payload(payload)
+                    _validate_versioned_trace_payload(payload)
                     if line != canonical_json_bytes(payload):
                         raise ValueError("Existing trace line is not canonical JSON.")
                     key_tuple = self._key_tuple(payload["trace_key"])
                     self._validate_sequence(key_tuple, payload)
-                    reference = self._reference(line, line_number)
+                    reference = self._reference(line, line_number, payload)
                     self._remember(payload, reference)
                     self._line_count = line_number
                 self._byte_offset = handle.tell()
@@ -349,14 +360,26 @@ class ScientificTraceWriter:
         )
         return tuple(key_payload[name] for name in names)
 
-    def _reference(self, encoded: bytes, line_number: int) -> TraceReference:
+    def _reference(
+        self,
+        encoded: bytes,
+        line_number: int,
+        payload: dict[str, Any],
+    ) -> TraceReference:
         return TraceReference(
             relative_path=self.relative_path,
             line_number=line_number,
             record_sha256="sha256:" + hashlib.sha256(encoded).hexdigest(),
-            schema_version=TRACE_SCHEMA_VERSION,
-            schema_sha256=trace_schema_sha256(),
+            schema_version=payload["schema_version"],
+            schema_sha256=payload["schema_sha256"],
         )
+
+
+def _validate_versioned_trace_payload(payload: dict[str, Any]) -> None:
+    if payload.get("schema_version") == GROUNDED_TRACE_SCHEMA_VERSION:
+        validate_grounded_trace_payload(payload)
+    else:
+        validate_trace_payload(payload)
 
 
 def read_validated_trace_snapshot(

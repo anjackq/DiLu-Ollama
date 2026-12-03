@@ -11,6 +11,7 @@ from dilu.driver_agent.prompt_modules import build_prompt_artifact
 
 from ._scientific_trace_hashing import capability_snapshot_sha256
 from .harness_config import HarnessConfig, ThinkMode
+from ._grounded_trace_serialization import grounded_trace_schema_sha256
 from .scientific_trace import trace_schema_sha256
 from .scientific_transport_types import ScientificTransportCapabilities
 
@@ -162,7 +163,12 @@ class RuntimeLockBinding:
             think_mode=harness_config.transport.think_mode,
             capability_artifact_sha256=capabilities.capability_artifact_hash,
             capability_snapshot_sha256=capability_snapshot_sha256(evidence),
-            trace_schema_sha256=trace_schema_sha256(),
+            trace_schema_sha256=(
+                grounded_trace_schema_sha256()
+                if harness_config.condition.output_enforcement.value
+                == "backend_schema_grounded"
+                else trace_schema_sha256()
+            ),
             benchmark_fingerprint=identity.benchmark_fingerprint,
             code_revision=identity.code_revision,
         )

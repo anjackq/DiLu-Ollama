@@ -49,15 +49,26 @@ from .minimal_factorial_schedule import (
     _binding,
     _episodes,
     _trusted_model_digests,
-    build_runtime_snapshot,
+    build_runtime_snapshot as _build_runtime_snapshot,
     select_smoke_case,
     select_stage1_cases,
 )
 from .ollama_transport import OllamaModelIdentity
+from ._grounded_trace_serialization import grounded_trace_schema_sha256
 
 _REQUIRED_EXECUTION_MODES = frozenset(
     {ExecutionMode.UNSHIELDED_OPERATIONAL, ExecutionMode.SHIELDED}
 )
+
+
+def build_runtime_snapshot(
+    manifest: GroundedDecodingManifest,
+    case_set: Mapping[str, Any],
+) -> RuntimeSnapshot:
+    base = _build_runtime_snapshot(manifest, case_set)
+    payload = dict(base.payload)
+    payload["trace_schema_sha256"] = grounded_trace_schema_sha256()
+    return RuntimeSnapshot.create(payload)
 
 
 @dataclass(frozen=True)

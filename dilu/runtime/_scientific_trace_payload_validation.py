@@ -26,7 +26,11 @@ from .harness_config import (
 
 _CONDITION_BITS = {
     "policy_content": {"historical_dilu_2024": "0", "modular_harness": "1"},
-    "output_enforcement": {"prompt_only": "0", "backend_schema": "1"},
+    "output_enforcement": {
+        "prompt_only": "0",
+        "backend_schema": "1",
+        "backend_schema_grounded": "2",
+    },
     "execution_mode": {"unshielded_operational": "0", "shielded": "1"},
 }
 _OPERATIONAL_GENERATION_FAILURES = {"generation_timeout", "model_empty_output"}
