@@ -419,6 +419,14 @@ longer alive and the manifest still matches.
 Failed infrastructure attempts may run again after the underlying issue is
 fixed. No automatic retry occurs inside an episode.
 
+For the simplified standard-runner path, every one of the eight
+`HarnessConfig` cells is bound to an evaluation retry policy with
+`max_transport_unavailable_retries=0`, zero cooldown, and all retry flags
+disabled. Condition IDs `c000` through `c111` remain unchanged, but the full
+condition/config hashes include this zero-retry policy. The historical
+scientific-campaign client's one pre-accept retry is not used by this active
+evaluation path.
+
 ## 8. Analysis Contract
 
 The analyzer must fail when it sees:
