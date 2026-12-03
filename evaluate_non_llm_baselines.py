@@ -23,6 +23,7 @@ from typing import Any, Optional
 
 import gymnasium as gym
 import numpy as np
+from gymnasium.wrappers import RecordVideo
 from rich.progress import (
     BarColumn,
     Progress,
@@ -148,6 +149,9 @@ def run_baseline_episode(
     case: dict[str, Any],
     policy: BaselinePolicy,
     safety_shields_enabled: bool,
+    record_video: bool = False,
+    video_dir: Optional[Path] = None,
+    video_prefix: Optional[str] = None,
 ) -> dict[str, Any]:
     seed = int(case["seed"])
     case_env_config, case_env_snapshot = build_case_env_config(env_config_map, env_type, case)
@@ -158,7 +162,7 @@ def run_baseline_episode(
     effective_safety_shields = bool(safety_shields_enabled and policy.spec.safety_shield_compatible)
     baseline_metadata = policy.spec.to_metadata(safety_shields_enabled=effective_safety_shields)
     started = time.time()
-    env = gym.make(env_type)
+    env = gym.make(env_type, render_mode="rgb_array" if record_video else None)
 
     crashed = terminated = truncated = False
     error = None
@@ -177,6 +181,20 @@ def run_baseline_episode(
 
     try:
         env.unwrapped.configure(case_env_config[env_type])
+        if record_video:
+            if video_dir is None:
+                raise ValueError("video_dir is required when record_video is enabled.")
+            ensure_dir(str(video_dir))
+            env = RecordVideo(
+                env,
+                str(video_dir),
+                episode_trigger=lambda episode_id: True,
+                name_prefix=video_prefix or f"{case.get('case_id', 'case')}_seed_{seed}",
+            )
+            try:
+                env.unwrapped.set_record_video_wrapper(env)
+            except Exception:
+                pass
         _, info = env.reset(seed=seed)
         scenario_meta = apply_highway_scenario_spec(env, case)
         if expert_mode:
@@ -442,6 +460,8 @@ def run_baseline_episode(
         "final_info": copy.deepcopy(final_info),
         "action_sequence": [item["action_id"] for item in action_trace],
         "action_trace": action_trace,
+        "video_prefix": video_prefix if record_video else None,
+        "video_dir": str(video_dir) if record_video and video_dir is not None else None,
         **expert_meta,
         **benchmark_metrics,
     }
@@ -520,6 +540,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--experiment-id", default=None)
     parser.add_argument("--output-root", default=None)
     parser.add_argument("--no-safety-shields", action="store_true")
+    parser.add_argument("--record-video", action="store_true", help="Record one video for each baseline/case episode.")
     parser.add_argument("--progress", action="store_true", help="Show CLI progress bars.")
     parser.add_argument("--no-progress", action="store_true", help="Disable CLI progress bars.")
     parser.add_argument("--log-level", default="INFO")
@@ -614,6 +635,7 @@ def main() -> None:
             for idx, case in enumerate(case_set["cases"], start=1):
                 if not progress:
                     LOGGER.info("  case %s/%s: %s", idx, case_count, case["case_id"])
+                case_video_prefix = f"{case.get('case_id', f'case_{idx:03d}')}_seed_{case.get('seed')}"
                 episode = run_baseline_episode(
                     config=config,
                     env_config_map=env_bundle["env_config_map"],
@@ -621,6 +643,9 @@ def main() -> None:
                     case=case,
                     policy=policy,
                     safety_shields_enabled=not bool(args.no_safety_shields),
+                    record_video=bool(args.record_video),
+                    video_dir=output_root / "videos" / baseline_name if args.record_video else None,
+                    video_prefix=case_video_prefix if args.record_video else None,
                 )
                 episodes.append(episode)
                 all_episodes.append(episode)
