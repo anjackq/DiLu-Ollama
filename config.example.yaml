@@ -117,6 +117,17 @@ runtime_slow_decision_threshold_sec: 5.0
 eval_save_run_artifacts: false
 eval_run_id: null
 
+############ SteinsGateDrive world-model prototype ############
+world_model_backend: 'drive_occworld'
+world_model_scene_manifest: ''
+world_model_selector_mode: 'llm' # llm | analytical
+world_model_sidecar_command: ''
+world_model_sidecar_timeout_sec: 120
+world_model_horizon_sec: 3.0
+world_model_step_sec: 0.5
+world_model_shortlist_size: 3
+world_model_max_neighbors: 6
+
 ############ Eval timeout ladder defaults ############
 eval_timeout_policy_mode: laddered
 eval_timeout_ladder_sec: [15, 20, 30]

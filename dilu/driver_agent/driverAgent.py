@@ -6,7 +6,7 @@ import time
 from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from rich import print
-from typing import List
+from typing import List, TYPE_CHECKING
 import requests
 
 # UPDATED IMPORTS
@@ -27,9 +27,13 @@ from dilu.runtime.token_usage import (
     build_whitespace_estimate_token_usage,
 )
 
+if TYPE_CHECKING:
+    from dilu.foresight.schemas import BranchCard
+
 delimiter = "####"
 ACTION_RECOVERY_PATTERN = re.compile(r"Response to user:\s*\#{4}\s*(?:<[^>]+>\s*)?(-?\d+)\s*$", re.IGNORECASE | re.MULTILINE)
 ACTION_ANYWHERE_PATTERN = re.compile(r"\b-?\d+\b")
+WORLDLINE_ROLE_PATTERN = re.compile(r"Selected world line:\s*([A-Za-z0-9_\-]+)", re.IGNORECASE)
 
 
 def _content_to_text(content) -> str:
@@ -202,6 +206,7 @@ class DriverAgent:
             "parse_mode": "unknown",
             "checker_used": False,
             "selected_action": None,
+            "selected_branch_role": None,
             "decision_elapsed_sec": 0.0,
             "ollama_transport": None,
             "ollama_requested_think_mode": None,
@@ -432,6 +437,32 @@ class DriverAgent:
         - Output one real integer action id from: {allowed_actions}
         - Do NOT output angle brackets like <Action_id_integer>.
         """)
+
+    def _build_branch_selector_system_message(self, fallback_action_id: int) -> str:
+        allowed_actions = self._allowed_action_text()
+        return textwrap.dedent(f"""\
+        You are selecting the safest robust world line for an autonomous driving planner.
+
+        Return exactly four lines:
+        Selected world line: <branch_role>
+        Selected action id: <action_id>
+        Rationale: <one short sentence>
+        Response to user:{delimiter} <action_id>
+
+        IMPORTANT:
+        - Choose one real action id from: {allowed_actions}
+        - Use the branch_role exactly as provided in the candidate list.
+        - Do not add any extra headings or analysis outside the four lines.
+        - If two options are close, prefer the lower-risk branch.
+        - Fallback action id if selection fails: {fallback_action_id}
+        """)
+
+    def _extract_branch_role_from_text(self, text: str) -> str | None:
+        match = WORLDLINE_ROLE_PATTERN.search(text or "")
+        if not match:
+            return None
+        branch_role = str(match.group(1) or "").strip()
+        return branch_role or None
 
     def _run_with_timeout(self, fn, *args):
         executor = ThreadPoolExecutor(max_workers=1)
@@ -808,6 +839,7 @@ class DriverAgent:
             "parse_mode": "direct",
             "checker_used": False,
             "selected_action": None,
+            "selected_branch_role": None,
             "decision_elapsed_sec": 0.0,
             "ollama_transport": None,
             "ollama_requested_think_mode": self.ollama_think_mode if self.oai_api_type == "ollama" else None,
@@ -965,3 +997,114 @@ class DriverAgent:
         self.last_decision_meta = decision_meta
         self._log_step(f"Result: {result}")
         return result, response_content, human_message, few_shot_answers_store
+
+    def select_from_branch_cards(
+        self,
+        branch_cards: List["BranchCard"],
+        *,
+        fallback_card: "BranchCard",
+        driving_intensions: str = "Drive safely and preserve robust progress",
+    ):
+        if not branch_cards:
+            raise ValueError("branch_cards must not be empty.")
+
+        fallback_action_id = int(fallback_card.action_id)
+        system_message = self._build_branch_selector_system_message(fallback_action_id)
+        branch_lines = []
+        for card in branch_cards:
+            branch_lines.append(
+                f"- role={card.branch_role or 'candidate'} | action_id={card.action_id} | "
+                f"semantic_action={card.semantic_action} | risk={card.risk_score:.2f} | "
+                f"progress={card.progress_score:.2f} | comfort={card.comfort_score:.2f} | "
+                f"recoverability={card.recoverability_score:.2f} | summary={card.compact_summary}"
+            )
+        human_message = textwrap.dedent(f"""\
+        Driving intention:
+        {driving_intensions}
+
+        Candidate world lines:
+        {chr(10).join(branch_lines)}
+
+        Choose the most robust feasible branch under the stated intention.
+        """)
+
+        messages = [
+            SystemMessage(content=system_message),
+            HumanMessage(content=human_message),
+        ]
+        start_time = time.time()
+        decision_meta = {
+            "timed_out": False,
+            "used_fallback": False,
+            "fallback_reason": None,
+            "parse_mode": "worldline_selector",
+            "checker_used": False,
+            "selected_action": None,
+            "selected_branch_role": None,
+            "decision_elapsed_sec": 0.0,
+            "ollama_transport": None,
+            "ollama_requested_think_mode": self.ollama_think_mode if self.oai_api_type == "ollama" else None,
+            "ollama_effective_think_mode": None,
+            "ollama_native_retry_used": False,
+            "ollama_native_timeout": False,
+            "ollama_native_timeout_short_circuit": False,
+            "prompt_tokens": None,
+            "completion_tokens": None,
+            "total_tokens": None,
+            "token_count_method": None,
+            "token_usage_source": None,
+        }
+        response_content = ""
+        token_usage = None
+        try:
+            if self.use_streaming:
+                response_content, token_usage = self._stream_response(messages)
+            else:
+                response_content, token_usage = self._invoke_response(messages)
+        except TimeoutError:
+            response_content = (
+                "Selector timeout.\n"
+                f"Selected world line: {fallback_card.branch_role or 'alpha'}\n"
+                f"Selected action id: {fallback_action_id}\n"
+                f"Rationale: Timed out, using the top analytical survivor.\n"
+                f"Response to user:{delimiter} {fallback_action_id}"
+            )
+            decision_meta["timed_out"] = True
+            decision_meta["used_fallback"] = True
+            decision_meta["fallback_reason"] = "selector_timeout_analytical_fallback"
+            decision_meta["parse_mode"] = "selector_timeout_fallback"
+            decision_meta["selected_action"] = fallback_action_id
+            decision_meta["selected_branch_role"] = fallback_card.branch_role or "alpha"
+            decision_meta["decision_elapsed_sec"] = round(time.time() - start_time, 3)
+            token_usage = build_whitespace_estimate_token_usage(0)
+            decision_meta.update(token_usage)
+            self.last_decision_meta = decision_meta
+            return fallback_action_id, response_content, human_message
+
+        try:
+            result = self._extract_valid_action_from_text(response_content)
+            branch_role = self._extract_branch_role_from_text(response_content) or fallback_card.branch_role
+        except ValueError:
+            result = fallback_action_id
+            branch_role = fallback_card.branch_role or "alpha"
+            response_content = (
+                "Selector parse fallback.\n"
+                f"Selected world line: {branch_role}\n"
+                f"Selected action id: {fallback_action_id}\n"
+                "Rationale: Output could not be parsed, using the top analytical survivor.\n"
+                f"Response to user:{delimiter} {fallback_action_id}"
+            )
+            decision_meta["used_fallback"] = True
+            decision_meta["fallback_reason"] = "selector_parse_analytical_fallback"
+            decision_meta["parse_mode"] = "selector_parse_fallback"
+
+        decision_meta["selected_action"] = int(result)
+        decision_meta["selected_branch_role"] = branch_role
+        decision_meta["decision_elapsed_sec"] = round(time.time() - start_time, 3)
+        if token_usage is None:
+            token_usage = build_whitespace_estimate_token_usage(
+                estimate_generated_tokens(response_content)
+            )
+        decision_meta.update(token_usage)
+        self.last_decision_meta = decision_meta
+        return int(result), response_content, human_message
